@@ -15,6 +15,7 @@
   },
   "include": [
     "src/renderer/src/**/*",
-    "src/preload/*.d.ts"
+    "src/preload/*.d.ts",
+    "src/shared/**/*"
   ]
 }

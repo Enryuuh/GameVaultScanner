@@ -17,7 +17,7 @@ export default function PlatformBadge({ platform }: { platform: Platform }) {
 
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded text-[0.55rem] font-semibold uppercase tracking-wider ${config.bg} ${config.text}`}
+      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[0.55rem] font-semibold uppercase tracking-wider transition-transform duration-150 hover:scale-105 ${config.bg} ${config.text}`}
     >
       {config.label}
     </span>

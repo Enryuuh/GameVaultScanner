@@ -13,7 +13,17 @@
       "Bash(rm -rf dist)",
       "Bash(CSC_IDENTITY_AUTO_DISCOVERY=false WIN_CSC_LINK=\"\" npx electron-builder --win portable --config -c.win.sign=false -c.forceCodeSigning=false)",
       "Bash(rm -rf dist/win-unpacked/resources/app.asar)",
-      "Bash(cp -r out dist/win-unpacked/resources/app)"
+      "Bash(cp -r out dist/win-unpacked/resources/app)",
+      "Bash(npx @electron/asar pack .pack dist/win-unpacked/resources/app.asar)",
+      "Bash(rm -rf .pack)",
+      "Bash(npx electron-builder --win --dir)",
+      "Bash(ls d:/proyectos/viewerstorage/dist/win-unpacked/*.exe)",
+      "Bash(rm -f GameVaultScanner-*.zip)",
+      "Bash(\"../node_modules/7zip-bin/win/x64/7za.exe\" a:*)",
+      "Bash(\"../node_modules/7zip-bin/win/x64/7za.exe\" l:*)",
+      "Bash(rm -f GameVaultScanner-v1.1.0-win64.zip)",
+      "Bash(gh release create:*)",
+      "Bash(gh release upload:*)"
     ]
   }
 }

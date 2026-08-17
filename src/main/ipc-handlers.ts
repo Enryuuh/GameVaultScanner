@@ -11,6 +11,7 @@ import { scanUbisoft } from './scanners/ubisoft-scanner'
 import { scanEa } from './scanners/ea-scanner'
 import { scanRegistry } from './scanners/registry-scanner'
 import { scanEmulators } from './scanners/emulator-scanner'
+import { uninstallGame } from './uninstall'
 import type { DetectedGame, DiskInfo, ScanResults, ScanProgress } from './types'
 
 const CACHE_MAX_AGE = 24 * 60 * 60 * 1000 // 24 hours
@@ -194,6 +195,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('path:open', async (_event, path: string) => {
     shell.showItemInFolder(path)
+  })
+
+  ipcMain.handle('game:uninstall', async (_event, game: DetectedGame) => {
+    return uninstallGame(game)
   })
 
   ipcMain.handle('dialog:selectFolder', async () => {

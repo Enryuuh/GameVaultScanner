@@ -1,42 +1,12 @@
 import { create } from 'zustand'
-
-interface DiskInfo {
-  drive: string
-  label: string
-  totalBytes: number
-  usedBytes: number
-  freeBytes: number
-  gamesBytes: number
-  gameCount: number
-}
-
-type Platform =
-  | 'steam' | 'epic' | 'gog' | 'xbox'
-  | 'battlenet' | 'ubisoft' | 'ea'
-  | 'emulator' | 'other'
-
-interface DetectedGame {
-  name: string
-  path: string
-  sizeBytes: number
-  platform: Platform
-  drive: string
-  appId?: string
-  lastPlayed?: number
-}
-
-interface ScanProgress {
-  phase: string
-  current: number
-  total: number
-  detail?: string
-}
-
-interface ScanResults {
-  games: DetectedGame[]
-  disks: DiskInfo[]
-  scannedAt: number
-}
+import type {
+  Platform,
+  DetectedGame,
+  DiskInfo,
+  ScanProgress,
+  ScanResults,
+  UninstallResult
+} from '../../../shared/types'
 
 type View = 'dashboard' | 'games' | 'scan' | 'settings'
 
@@ -224,7 +194,7 @@ export const useScanStore = create<ScanStore>((set, get) => ({
 }))
 
 export type {
-  DiskInfo, DetectedGame, ScanProgress, ScanResults,
+  DiskInfo, DetectedGame, ScanProgress, ScanResults, UninstallResult,
   Platform, View, Filters, ScanLogEntry, AppSettings,
   SortField, SortDirection
 }

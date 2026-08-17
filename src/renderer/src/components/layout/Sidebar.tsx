@@ -17,7 +17,7 @@ export default function Sidebar() {
       {/* Logo */}
       <div className="px-4 py-5 border-b border-border">
         <div className="flex items-center gap-2">
-          <Zap size={18} className="text-accent" />
+          <Zap size={18} className="text-accent drop-shadow-[0_0_6px_var(--color-accent-glow)]" />
           <div>
             <div className="text-mono text-xs font-bold text-accent tracking-wider">GAMEVAULT</div>
             <div className="text-mono text-[0.55rem] text-text-muted tracking-widest uppercase">Kinetic Scanner</div>
@@ -31,10 +31,10 @@ export default function Sidebar() {
           <button
             key={id}
             onClick={() => setView(id)}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-mono text-xs tracking-wider uppercase transition-all ${
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-mono text-xs tracking-wider uppercase transition-all duration-200 ease-out ${
               view === id
-                ? 'bg-accent-dim text-accent border-l-2 border-accent'
-                : 'text-text-muted hover:bg-card-hover hover:text-text-secondary'
+                ? 'bg-accent-dim text-accent border-l-2 border-accent shadow-[0_0_16px_-4px_var(--color-accent-glow)]'
+                : 'text-text-muted border-l-2 border-transparent hover:bg-card-hover hover:text-text-secondary hover:translate-x-0.5'
             }`}
           >
             <Icon size={16} />

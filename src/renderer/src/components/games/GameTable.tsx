@@ -2,8 +2,10 @@ import type { DetectedGame, SortField } from '../../store/scan-store'
 import { useScanStore } from '../../store/scan-store'
 import { formatBytesShort, formatDate } from '../../lib/format'
 import PlatformBadge from './PlatformBadge'
-import { MoreVertical, FolderOpen, Download, ChevronUp, ChevronDown } from 'lucide-react'
+import { MoreVertical, FolderOpen, Download, ChevronUp, ChevronDown, Trash2, Loader2 } from 'lucide-react'
 import { useState } from 'react'
+
+type UninstallStep = 'idle' | 'confirm' | 'working' | 'done'
 
 interface GameTableProps {
   games: DetectedGame[]
@@ -31,6 +33,32 @@ function SortHeader({ field, label, className = '' }: { field: SortField; label:
 
 export default function GameTable({ games, startIndex }: GameTableProps) {
   const [menuOpen, setMenuOpen] = useState<number | null>(null)
+  const [uninstallStep, setUninstallStep] = useState<UninstallStep>('idle')
+  const [uninstallMessage, setUninstallMessage] = useState<string | null>(null)
+
+  function closeMenu(): void {
+    setMenuOpen(null)
+    setUninstallStep('idle')
+    setUninstallMessage(null)
+  }
+
+  function openMenu(i: number): void {
+    setMenuOpen(i)
+    setUninstallStep('idle')
+    setUninstallMessage(null)
+  }
+
+  async function handleUninstall(game: DetectedGame): Promise<void> {
+    setUninstallStep('working')
+    try {
+      const result = await window.api.uninstallGame(game)
+      setUninstallMessage(result.message)
+    } catch (err) {
+      setUninstallMessage(`Error: ${(err as Error).message}`)
+    } finally {
+      setUninstallStep('done')
+    }
+  }
 
   if (games.length === 0) {
     return (
@@ -56,7 +84,7 @@ export default function GameTable({ games, startIndex }: GameTableProps) {
       {games.map((game, i) => (
         <div
           key={`${game.platform}-${game.path}`}
-          className="grid grid-cols-[1fr_100px_160px_80px_100px_40px] gap-2 px-3 py-2.5 border-b border-border/50 hover:bg-card-hover transition-colors items-center"
+          className="grid grid-cols-[1fr_100px_160px_80px_100px_40px] gap-2 px-3 py-2.5 border-b border-border/50 hover:bg-card-hover transition-colors duration-150 items-center"
         >
           {/* Game Title */}
           <div className="flex items-center gap-3 min-w-0">
@@ -94,23 +122,74 @@ export default function GameTable({ games, startIndex }: GameTableProps) {
           {/* Actions */}
           <div className="relative flex justify-center">
             <button
-              onClick={() => setMenuOpen(menuOpen === i ? null : i)}
+              onClick={() => (menuOpen === i ? closeMenu() : openMenu(i))}
               className="w-6 h-6 flex items-center justify-center rounded hover:bg-card transition-colors"
             >
               <MoreVertical size={14} className="text-text-muted" />
             </button>
             {menuOpen === i && (
-              <div className="absolute right-0 top-7 z-10 bg-card border border-border rounded-lg shadow-lg py-1 min-w-[140px]">
+              <div className="absolute right-0 top-7 z-10 bg-card/95 backdrop-blur-sm border border-border rounded-lg shadow-2xl shadow-black/40 py-1 min-w-[200px] animate-scale-in origin-top-right">
                 <button
                   onClick={() => {
                     window.api.openPath(game.path)
-                    setMenuOpen(null)
+                    closeMenu()
                   }}
                   className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-text-secondary hover:bg-card-hover transition-colors"
                 >
                   <FolderOpen size={12} />
                   Open Folder
                 </button>
+
+                {uninstallStep === 'idle' && (
+                  <button
+                    onClick={() => setUninstallStep('confirm')}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-red hover:bg-card-hover transition-colors"
+                  >
+                    <Trash2 size={12} />
+                    Uninstall
+                  </button>
+                )}
+
+                {uninstallStep === 'confirm' && (
+                  <div className="px-3 py-1.5">
+                    <p className="text-[0.65rem] text-text-muted mb-1.5">
+                      ¿Desinstalar {game.name}?
+                    </p>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => handleUninstall(game)}
+                        className="flex-1 text-[0.65rem] py-1 rounded bg-red text-white hover:opacity-90 transition-opacity"
+                      >
+                        Confirmar
+                      </button>
+                      <button
+                        onClick={() => setUninstallStep('idle')}
+                        className="flex-1 text-[0.65rem] py-1 rounded border border-border text-text-muted hover:bg-card-hover transition-colors"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {uninstallStep === 'working' && (
+                  <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-text-muted">
+                    <Loader2 size={12} className="animate-spin" />
+                    Procesando...
+                  </div>
+                )}
+
+                {uninstallStep === 'done' && uninstallMessage && (
+                  <div className="px-3 py-1.5">
+                    <p className="text-[0.65rem] text-text-secondary leading-snug">{uninstallMessage}</p>
+                    <button
+                      onClick={closeMenu}
+                      className="mt-1.5 text-[0.65rem] text-accent hover:underline"
+                    >
+                      Cerrar
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

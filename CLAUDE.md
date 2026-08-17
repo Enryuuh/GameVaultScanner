@@ -15,12 +15,14 @@ Aplicación de escritorio (Electron) que escanea todos los discos duros del PC y
 
 ```
 src/
+├── shared/                  # Tipos compartidos entre main y renderer
+│   └── types.ts              # Platform, DetectedGame, DiskInfo, ScanProgress, ScanResults
 ├── main/                    # Proceso principal de Electron
 │   ├── index.ts             # Ventana principal, app lifecycle
 │   ├── ipc-handlers.ts      # Handlers IPC (scan, cache, window controls)
 │   ├── types.ts             # Tipos compartidos (DetectedGame, DiskInfo, etc.)
 │   └── scanners/            # Escáneres por plataforma
-│       ├── disk-scanner.ts      # Info de discos (WMIC)
+│       ├── disk-scanner.ts      # Info de discos (Get-PSDrive vía PowerShell)
 │       ├── steam-scanner.ts     # Steam (libraryfolders.vdf + appmanifest)
 │       ├── epic-scanner.ts      # Epic Games (.item files)
 │       ├── battlenet-scanner.ts # Battle.net (registro Windows)
@@ -50,24 +52,13 @@ src/
 
 ## Packaging manual (workaround winCodeSign)
 
-electron-builder falla por symlinks de macOS en winCodeSign. Workaround:
+electron-builder falla por symlinks de macOS en winCodeSign. Workaround automatizado en `scripts/pack-win.ps1`:
 
-```bash
-# 1. Build
-npx electron-vite build
-
-# 2. Empaquetar con electron-builder (genera dist/win-unpacked/)
-npx electron-builder --win --dir
-
-# 3. Crear asar manualmente con dependencias de producción
-mkdir .pack && cp package.json .pack/ && cp -r out .pack/
-cd .pack && npm install --omit=dev --ignore-scripts
-npx @electron/asar pack .pack dist/win-unpacked/resources/app.asar
-rm -rf .pack
-
-# 4. Zip para release
-7za a -tzip GameVaultScanner-v1.0.0-win64.zip ./dist/win-unpacked/*
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/pack-win.ps1
 ```
+
+El script hace, en orden: build (`electron-vite build`) → empaquetado sin firma (`electron-builder --win --dir`) → generación manual del `app.asar` con dependencias de producción (`npm install --omit=dev` + `@electron/asar pack`) → zip del release (`7za`) con el nombre `GameVaultScanner-v<version>-win64.zip` tomado de `package.json`.
 
 ## Notas importantes
 

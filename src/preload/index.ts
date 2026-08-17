@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DiskInfo, ScanResults, ScanProgress } from '../main/types'
+import type { DiskInfo, ScanResults, ScanProgress, DetectedGame, UninstallResult } from '../main/types'
 
 export interface AppSettings {
   scanPaths: string[]
@@ -20,6 +20,7 @@ export interface ElectronAPI {
   clearCache: () => Promise<boolean>
   openPath: (path: string) => Promise<void>
   selectFolder: () => Promise<string | null>
+  uninstallGame: (game: DetectedGame) => Promise<UninstallResult>
 }
 
 const api: ElectronAPI = {
@@ -38,7 +39,8 @@ const api: ElectronAPI = {
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   clearCache: () => ipcRenderer.invoke('cache:clear'),
   openPath: (path) => ipcRenderer.invoke('path:open', path),
-  selectFolder: () => ipcRenderer.invoke('dialog:selectFolder')
+  selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
+  uninstallGame: (game) => ipcRenderer.invoke('game:uninstall', game)
 }
 
 contextBridge.exposeInMainWorld('api', api)

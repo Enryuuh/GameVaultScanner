@@ -30,7 +30,7 @@ export default function DashboardView() {
         <div className="flex flex-col gap-3">
           <button
             onClick={() => setView('scan')}
-            className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-accent text-bg text-mono text-xs font-bold uppercase tracking-wider hover:bg-accent-light transition-all glow-cyan"
+            className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-accent text-bg text-mono text-xs font-bold uppercase tracking-wider hover:bg-accent-light hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 ease-out glow-cyan"
           >
             <Zap size={16} />
             Scan Now
@@ -39,14 +39,14 @@ export default function DashboardView() {
             onClick={async () => {
               await window.api.clearCache()
             }}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border text-text-muted text-mono text-xs uppercase tracking-wider hover:border-accent hover:text-accent transition-all"
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border text-text-muted text-mono text-xs uppercase tracking-wider hover:border-accent hover:text-accent hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 ease-out"
           >
             <Trash2 size={14} />
             Wipe Cache
           </button>
           <button
             onClick={() => setView('scan')}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border text-text-muted text-mono text-xs uppercase tracking-wider hover:border-accent hover:text-accent transition-all"
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border text-text-muted text-mono text-xs uppercase tracking-wider hover:border-accent hover:text-accent hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 ease-out"
           >
             <Radar size={14} />
             Quick Scan
