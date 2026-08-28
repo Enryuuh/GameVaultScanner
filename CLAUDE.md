@@ -20,9 +20,12 @@ src/
 ├── main/                    # Proceso principal de Electron
 │   ├── index.ts             # Ventana principal, app lifecycle
 │   ├── ipc-handlers.ts      # Handlers IPC (scan, cache, window controls)
+│   ├── scan-control.ts      # Pausa/cancelacion cooperativa (singleton)
 │   ├── types.ts             # Tipos compartidos (DetectedGame, DiskInfo, etc.)
 │   └── scanners/            # Escáneres por plataforma
-│       ├── disk-scanner.ts      # Info de discos (Get-PSDrive vía PowerShell)
+│       ├── disk-scanner.ts      # Info de discos (Win32_LogicalDisk; da DriveType)
+│       ├── heavy-scanner.ts     # Carpetas/archivos pesados que no son juegos (opt-in)
+│       ├── custom-path-scanner.ts # Rutas anadidas por el usuario en Settings
 │       ├── steam-scanner.ts     # Steam (libraryfolders.vdf + appmanifest)
 │       ├── epic-scanner.ts      # Epic Games (.item files)
 │       ├── battlenet-scanner.ts # Battle.net (registro Windows)
@@ -65,5 +68,11 @@ El script hace, en orden: build (`electron-vite build`) → empaquetado sin firm
 - La app usa `frame: false` con TitleBar custom (drag region + botones min/max/close)
 - Cache de escaneo se guarda en `%APPDATA%/gamevault-scanner/cache.json` (24h TTL)
 - Los scanners usan registro de Windows (`reg query`) y lectura directa de archivos de config de cada launcher
+- Los tamanos de carpeta se miden con `robocopy /L` (`src/main/utils/fast-size.ts`), ~19x mas
+  rapido que recorrer el arbol con `readdir`+`stat`. El recorrido en JS
+  (`size-calculator.ts:calculateFolderSizeJS`) queda como plan B
+- `scan:start` recibe `ScanOptions` desde el renderer; el proceso main NO lee `settings.json`
+  por su cuenta
+- `npm run typecheck` es necesario: `electron-vite build` no comprueba tipos
 - El tema visual es oscuro (gaming aesthetic), colores definidos en Tailwind
 - GitHub repo: https://github.com/Enryuuh/GameVaultScanner

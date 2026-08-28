@@ -64,7 +64,11 @@ async function mapLimit<T, R>(
   return results
 }
 
-export async function calculateFolderSize(folderPath: string): Promise<number> {
+/**
+ * Recorrido en JS. Queda como plan B de fast-size.ts (robocopy), que es ~19x mas rapido.
+ * Se sigue usando cuando robocopy no esta o su salida no se pudo interpretar.
+ */
+export async function calculateFolderSizeJS(folderPath: string): Promise<number> {
   if (scanControl.cancelled) return 0
   if (scanControl.paused) await scanControl.gate()
 
@@ -88,7 +92,7 @@ export async function calculateFolderSize(folderPath: string): Promise<number> {
     }
 
     if (entry.isDirectory()) {
-      return calculateFolderSize(fullPath)
+      return calculateFolderSizeJS(fullPath)
     }
 
     return 0

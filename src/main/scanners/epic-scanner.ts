@@ -1,7 +1,7 @@
 import { readFile, readdir, access } from 'fs/promises'
 import { join } from 'path'
 import { getDriveLetter } from '../utils/size-calculator'
-import { calculateFolderSize } from '../utils/size-calculator'
+import { calculateFolderSize } from '../utils/fast-size'
 import type { DetectedGame } from '../types'
 
 const EPIC_MANIFESTS_PATH = join(

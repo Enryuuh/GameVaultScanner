@@ -1,7 +1,8 @@
 import { runPowerShell } from '../utils/powershell'
 import { access, readdir, stat } from 'fs/promises'
 import { join } from 'path'
-import { getDriveLetter, calculateFolderSize } from '../utils/size-calculator'
+import { getDriveLetter } from '../utils/size-calculator'
+import { calculateFolderSize } from '../utils/fast-size'
 import type { DetectedGame } from '../types'
 
 interface EmulatorInfo {

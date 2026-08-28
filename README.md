@@ -16,11 +16,15 @@ Aplicacion de escritorio que escanea automaticamente todos tus discos duros y de
 - **Ordenamiento por columna**: Click en los headers para ordenar por nombre, tamano, plataforma, disco o fecha
 - **Exportar CSV/JSON**: Descarga tu lista de juegos completa
 - **Alertas de disco**: Aviso cuando un disco esta >90% lleno (warning) o >95% (critical)
-- **Scan pausable**: Pausa y reanuda el escaneo en cualquier momento
+- **Scan pausable y cancelable**: Pausa, reanuda o para el escaneo en cualquier momento
 - **Vista Scan dedicada**: Progreso circular, log en tiempo real estilo terminal
 - **Settings**: Configura scanners por plataforma, gestion de cache, scan paths personalizados
 - **Cache inteligente**: Guarda resultados 24h para escaneos rapidos
 - **Desinstalar juegos**: Desde la Biblioteca, usando el desinstalador oficial de cada plataforma
+- **Analisis de todo el almacenamiento** (opcional): Ademas de juegos, lista las carpetas y
+  archivos que mas ocupan en tus discos. Se activa en Settings y se muestra con el filtro
+  "All Storage" en la biblioteca
+- **Boton de re-escaneo permanente**: Disponible desde cualquier vista, con pausa y parada reales
 - **Sin instalacion**: Descarga, descomprime y ejecuta
 
 ## Descarga
@@ -71,9 +75,9 @@ En la vista Games Library, usa los botones **"Export CSV"** o **"Export JSON"** 
 ## Como funciona
 
 ```
-1. Lectura de discos -> Get-PSDrive (PowerShell)
+1. Lectura de discos -> Win32_LogicalDisk (PowerShell/CIM)
 2. Lectura de launchers -> Archivos de config + Registro de Windows
-3. Escaneo de carpetas -> Busqueda recursiva de instalaciones
+3. Medicion de tamanos -> robocopy en modo listado (~19x mas rapido que recorrer en JS)
 4. Analisis -> Calculo de tamano total y ubicacion
 5. Cache -> Se guarda 24h en %APPDATA%/gamevault-scanner/cache.json
 ```

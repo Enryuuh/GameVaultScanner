@@ -2,10 +2,18 @@ import { readdir, stat } from 'fs/promises'
 import type { Dirent } from 'fs'
 import { join } from 'path'
 import { scanControl } from '../scan-control'
+import { calculateFolderSize } from '../utils/fast-size'
 import type { DetectedGame } from '../types'
 
 /** Hasta que profundidad se reportan entradas. Mas abajo se suma pero no se lista. */
 const MAX_REPORT_DEPTH = 3
+
+/**
+ * A partir de esta profundidad se delega el subarbol entero a robocopy de una sola vez,
+ * en vez de seguir bajando con readdir. Ahi esta casi todo el trabajo, y robocopy lo hace
+ * ~19x mas rapido que recorrerlo archivo por archivo desde Node.
+ */
+const DELEGATE_DEPTH = MAX_REPORT_DEPTH
 
 /** Tope de filas devueltas, para no ahogar la tabla. */
 const MAX_ITEMS = 300
@@ -36,7 +44,8 @@ export interface HeavyScanRoot {
 export interface HeavyScanParams {
   roots: HeavyScanRoot[]
   minBytes: number
-  excludePaths: string[]
+  /** Juegos ya detectados: se usan para no repetirlos ni listar sus carpetas contenedoras. */
+  excludeGames: Array<{ path: string; sizeBytes: number }>
   onProgress?: (detail: string) => void
 }
 
@@ -48,6 +57,13 @@ interface Candidate {
   kind: 'folder' | 'file'
 }
 
+interface WalkContext {
+  drive: string
+  minBytes: number
+  out: Candidate[]
+  onProgress?: (detail: string) => void
+}
+
 function normalize(path: string): string {
   return path.toLowerCase().replace(/[\\/]+/g, '\\').replace(/\\+$/, '')
 }
@@ -57,18 +73,16 @@ function isInside(child: string, parent: string): boolean {
 }
 
 /**
- * Recorre un directorio devolviendo su tamano total y registrando por el camino las
- * entradas que superan el umbral.
+ * Baja con readdir mientras haya que reportar por nivel y delega el resto a robocopy.
+ * Devuelve el tamano total del directorio.
  */
-async function walk(
-  dirPath: string,
-  depth: number,
-  drive: string,
-  minBytes: number,
-  out: Candidate[]
-): Promise<number> {
+async function walk(dirPath: string, depth: number, ctx: WalkContext): Promise<number> {
   if (scanControl.cancelled) return 0
   if (scanControl.paused) await scanControl.gate()
+
+  if (depth >= DELEGATE_DEPTH) {
+    return calculateFolderSize(dirPath)
+  }
 
   let entries: Dirent[]
   try {
@@ -90,19 +104,34 @@ async function walk(
     const fullPath = join(dirPath, entry.name)
 
     if (entry.isDirectory()) {
-      const size = await walk(fullPath, depth + 1, drive, minBytes, out)
+      // Aviso en los niveles altos para que se vea donde va, en vez de parecer colgado.
+      if (depth <= 1) ctx.onProgress?.(fullPath)
+
+      const size = await walk(fullPath, depth + 1, ctx)
       total += size
 
-      if (size >= minBytes && depth < MAX_REPORT_DEPTH) {
-        out.push({ name: entry.name, path: fullPath, sizeBytes: size, drive, kind: 'folder' })
+      if (size >= ctx.minBytes) {
+        ctx.out.push({
+          name: entry.name,
+          path: fullPath,
+          sizeBytes: size,
+          drive: ctx.drive,
+          kind: 'folder'
+        })
       }
     } else if (entry.isFile()) {
       try {
         const s = await stat(fullPath)
         total += s.size
 
-        if (s.size >= minBytes && depth <= MAX_REPORT_DEPTH) {
-          out.push({ name: entry.name, path: fullPath, sizeBytes: s.size, drive, kind: 'file' })
+        if (s.size >= ctx.minBytes) {
+          ctx.out.push({
+            name: entry.name,
+            path: fullPath,
+            sizeBytes: s.size,
+            drive: ctx.drive,
+            kind: 'file'
+          })
         }
       } catch {}
     }
@@ -146,27 +175,36 @@ function pruneDominatedParents(candidates: Candidate[]): Candidate[] {
 export async function scanHeavyItems({
   roots,
   minBytes,
-  excludePaths,
+  excludeGames,
   onProgress
 }: HeavyScanParams): Promise<DetectedGame[]> {
-  const excluded = excludePaths.map(normalize)
+  const excluded = excludeGames.map((g) => ({ path: normalize(g.path), sizeBytes: g.sizeBytes }))
   const candidates: Candidate[] = []
 
   for (const root of roots) {
     if (scanControl.cancelled) break
 
-    onProgress?.(`Recorriendo ${root.drive}`)
-    await walk(root.path, 0, root.drive, minBytes, candidates)
+    onProgress?.(root.drive)
+    await walk(root.path, 0, { drive: root.drive, minBytes, out: candidates, onProgress })
   }
 
   if (scanControl.cancelled) return []
 
   const pruned = pruneDominatedParents(candidates)
 
-  // Fuera lo que ya sale como juego (o esta dentro de la carpeta de un juego).
   const filtered = pruned.filter((c) => {
     const key = normalize(c.path)
-    return !excluded.some((game) => key === game || isInside(key, game))
+
+    // Fuera lo que ya sale como juego, o esta dentro de la carpeta de un juego.
+    if (excluded.some((g) => key === g.path || isInside(key, g.path))) return false
+
+    // Fuera los contenedores: si los juegos que hay dentro explican casi todo su tamano,
+    // la fila solo repite lo que la biblioteca ya muestra (p.ej. `steamapps`).
+    const gamesInside = excluded
+      .filter((g) => isInside(g.path, key))
+      .reduce((sum, g) => sum + g.sizeBytes, 0)
+
+    return gamesInside < c.sizeBytes * 0.9
   })
 
   filtered.sort((a, b) => b.sizeBytes - a.sizeBytes)

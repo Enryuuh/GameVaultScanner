@@ -15,6 +15,7 @@ import { scanCustomPaths } from './scanners/custom-path-scanner'
 import { scanHeavyItems } from './scanners/heavy-scanner'
 import { uninstallGame } from './uninstall'
 import { scanControl } from './scan-control'
+import { abortSizeProbes } from './utils/fast-size'
 import { SCAN_RESULTS_VERSION } from './types'
 import type {
   DetectedGame,
@@ -227,7 +228,7 @@ export function registerIpcHandlers(): void {
             .filter((d) => d.driveType === 'fixed')
             .map((d) => ({ path: `${d.drive}\\`, drive: d.drive })),
           minBytes: options.heavyMinBytes,
-          excludePaths: dedupedGames.map((g) => g.path),
+          excludeGames: dedupedGames.map((g) => ({ path: g.path, sizeBytes: g.sizeBytes })),
           onProgress: (detail) =>
             sendProgress(win, {
               phase: 'Analizando carpetas pesadas...',
@@ -275,6 +276,8 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('scan:cancel', async () => {
     scanControl.cancel()
+    // Mata los robocopy en vuelo: si no, cancelar esperaria a que terminen.
+    abortSizeProbes()
   })
 
   ipcMain.handle('scan:pause', async () => {

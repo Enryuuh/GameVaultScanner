@@ -1,6 +1,7 @@
 import { readdir } from 'fs/promises'
 import { join } from 'path'
-import { getDriveLetter, calculateFolderSize } from '../utils/size-calculator'
+import { getDriveLetter } from '../utils/size-calculator'
+import { calculateFolderSize } from '../utils/fast-size'
 import { scanControl } from '../scan-control'
 import type { DetectedGame } from '../types'
 

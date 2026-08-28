@@ -1,5 +1,6 @@
 import { runPowerShell } from '../utils/powershell'
-import { getDriveLetter, calculateFolderSize } from '../utils/size-calculator'
+import { getDriveLetter } from '../utils/size-calculator'
+import { calculateFolderSize } from '../utils/fast-size'
 import { access } from 'fs/promises'
 import type { DetectedGame } from '../types'
 
