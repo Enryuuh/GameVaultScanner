@@ -11,10 +11,57 @@ import { scanUbisoft } from './scanners/ubisoft-scanner'
 import { scanEa } from './scanners/ea-scanner'
 import { scanRegistry } from './scanners/registry-scanner'
 import { scanEmulators } from './scanners/emulator-scanner'
+import { scanCustomPaths } from './scanners/custom-path-scanner'
+import { scanHeavyItems } from './scanners/heavy-scanner'
 import { uninstallGame } from './uninstall'
-import type { DetectedGame, DiskInfo, ScanResults, ScanProgress } from './types'
+import { scanControl } from './scan-control'
+import { SCAN_RESULTS_VERSION } from './types'
+import type {
+  DetectedGame,
+  DiskInfo,
+  Platform,
+  ScanError,
+  ScanOptions,
+  ScanResults,
+  ScanProgress
+} from './types'
 
 const CACHE_MAX_AGE = 24 * 60 * 60 * 1000 // 24 hours
+
+const DEFAULT_OPTIONS: ScanOptions = {
+  platformToggles: {
+    steam: true,
+    epic: true,
+    gog: true,
+    xbox: true,
+    battlenet: true,
+    ubisoft: true,
+    ea: true,
+    emulator: true,
+    other: true
+  },
+  scanPaths: [],
+  includeHeavyFolders: false,
+  heavyMinBytes: 1024 ** 3
+}
+
+interface PlatformScanner {
+  platform: Platform
+  name: string
+  fn: () => Promise<DetectedGame[]>
+}
+
+const PLATFORM_SCANNERS: PlatformScanner[] = [
+  { platform: 'steam', name: 'Steam', fn: scanSteam },
+  { platform: 'epic', name: 'Epic Games', fn: scanEpic },
+  { platform: 'battlenet', name: 'Battle.net', fn: scanBattleNet },
+  { platform: 'gog', name: 'GOG Galaxy', fn: scanGog },
+  { platform: 'xbox', name: 'Xbox / MS Store', fn: scanXbox },
+  { platform: 'ubisoft', name: 'Ubisoft Connect', fn: scanUbisoft },
+  { platform: 'ea', name: 'EA App / Origin', fn: scanEa },
+  { platform: 'emulator', name: 'Emuladores', fn: scanEmulators },
+  { platform: 'other', name: 'Registro de Windows', fn: scanRegistry }
+]
 
 function getCachePaths(): { dir: string; file: string } {
   const dir = join(app.getPath('appData'), 'gamevault-scanner')
@@ -22,7 +69,20 @@ function getCachePaths(): { dir: string; file: string } {
 }
 
 function sendProgress(win: BrowserWindow, progress: ScanProgress): void {
+  if (win.isDestroyed()) return
   win.webContents.send('scan:progress', progress)
+}
+
+function normalizeOptions(raw: Partial<ScanOptions> | undefined): ScanOptions {
+  return {
+    platformToggles: { ...DEFAULT_OPTIONS.platformToggles, ...(raw?.platformToggles || {}) },
+    scanPaths: Array.isArray(raw?.scanPaths) ? raw.scanPaths : [],
+    includeHeavyFolders: raw?.includeHeavyFolders === true,
+    heavyMinBytes:
+      typeof raw?.heavyMinBytes === 'number' && raw.heavyMinBytes > 0
+        ? raw.heavyMinBytes
+        : DEFAULT_OPTIONS.heavyMinBytes
+  }
 }
 
 function deduplicateGames(games: DetectedGame[]): DetectedGame[] {
@@ -70,6 +130,11 @@ async function loadCache(): Promise<ScanResults | null> {
     await access(file)
     const content = await readFile(file, 'utf-8')
     const cached = JSON.parse(content) as ScanResults
+
+    // Un cache de una version anterior parsea sin error pero le faltan campos:
+    // se descarta en vez de dejar que llegue a medias al renderer.
+    if (cached.version !== SCAN_RESULTS_VERSION) return null
+
     if (Date.now() - cached.scannedAt < CACHE_MAX_AGE) {
       return cached
     }
@@ -94,72 +159,130 @@ export function registerIpcHandlers(): void {
     return loadCache()
   })
 
-  ipcMain.handle('scan:start', async (event) => {
+  ipcMain.handle('scan:start', async (event, rawOptions?: Partial<ScanOptions>) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win) return null
 
-    const scanners = [
-      { name: 'Steam', fn: scanSteam },
-      { name: 'Epic Games', fn: scanEpic },
-      { name: 'Battle.net', fn: scanBattleNet },
-      { name: 'GOG Galaxy', fn: scanGog },
-      { name: 'Xbox / MS Store', fn: scanXbox },
-      { name: 'Ubisoft Connect', fn: scanUbisoft },
-      { name: 'EA App / Origin', fn: scanEa },
-      { name: 'Emuladores', fn: scanEmulators },
-      { name: 'Registro de Windows', fn: scanRegistry }
-    ]
+    const options = normalizeOptions(rawOptions)
+    scanControl.begin()
 
-    const allGames: DetectedGame[] = []
-    const total = scanners.length + 1 // +1 for disk scan
+    const active = PLATFORM_SCANNERS.filter((s) => options.platformToggles[s.platform] !== false)
+    const hasCustomPaths = options.scanPaths.length > 0
 
-    // Scan disks first
+    // Fases: discos + cada scanner activo + rutas propias + carpetas pesadas
+    const total =
+      1 + active.length + (hasCustomPaths ? 1 : 0) + (options.includeHeavyFolders ? 1 : 0)
+
+    let completed = 0
+    const errors: ScanError[] = []
+
+    const advance = (phase: string, detail?: string, level?: 'info' | 'error'): void => {
+      completed++
+      sendProgress(win, { phase, current: completed, total, detail, level })
+    }
+
     sendProgress(win, { phase: 'Escaneando discos...', current: 0, total })
     const disks = await scanDisks()
+    advance('Discos leidos', `${disks.length} unidades`)
 
-    // Scan all platforms
-    const results = await Promise.allSettled(
-      scanners.map(async (scanner, i) => {
-        sendProgress(win, {
-          phase: `Escaneando ${scanner.name}...`,
-          current: i + 1,
-          total,
-          detail: scanner.name
-        })
-        return scanner.fn()
+    const allGames: DetectedGame[] = []
+
+    // El progreso se reporta al TERMINAR cada scanner. Antes se emitia al lanzarlos,
+    // asi que la barra saltaba casi al 100% de golpe y se quedaba ahi hasta el final.
+    await Promise.all(
+      active.map(async (scanner) => {
+        try {
+          const found = await scanner.fn()
+          allGames.push(...found)
+          advance(`${scanner.name} completado`, `${found.length} juegos`)
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err)
+          errors.push({ source: scanner.name, message })
+          advance(`${scanner.name} fallo`, message, 'error')
+        }
       })
     )
 
-    for (const result of results) {
-      if (result.status === 'fulfilled') {
-        allGames.push(...result.value)
+    if (hasCustomPaths && !scanControl.cancelled) {
+      try {
+        const found = await scanCustomPaths(options.scanPaths)
+        allGames.push(...found)
+        advance('Rutas personalizadas completadas', `${found.length} carpetas`)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        errors.push({ source: 'Rutas personalizadas', message })
+        advance('Rutas personalizadas fallaron', message, 'error')
       }
     }
 
     const dedupedGames = deduplicateGames(allGames)
-
-    // Sort by size descending
     dedupedGames.sort((a, b) => b.sizeBytes - a.sizeBytes)
 
-    const finalDisks = aggregateDisksWithGames(disks, dedupedGames)
-
-    const scanResults: ScanResults = {
-      games: dedupedGames,
-      disks: finalDisks,
-      scannedAt: Date.now()
+    let heavyItems: DetectedGame[] = []
+    if (options.includeHeavyFolders && !scanControl.cancelled) {
+      try {
+        heavyItems = await scanHeavyItems({
+          // Solo unidades fijas: recorrer un disco de red por SMB tardaria horas.
+          roots: disks
+            .filter((d) => d.driveType === 'fixed')
+            .map((d) => ({ path: `${d.drive}\\`, drive: d.drive })),
+          minBytes: options.heavyMinBytes,
+          excludePaths: dedupedGames.map((g) => g.path),
+          onProgress: (detail) =>
+            sendProgress(win, {
+              phase: 'Analizando carpetas pesadas...',
+              current: completed,
+              total,
+              detail
+            })
+        })
+        advance('Carpetas pesadas analizadas', `${heavyItems.length} entradas`)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        errors.push({ source: 'Carpetas pesadas', message })
+        advance('Carpetas pesadas fallaron', message, 'error')
+      }
     }
 
-    // Save cache
-    await saveCache(scanResults)
+    const cancelled = scanControl.cancelled
+
+    const scanResults: ScanResults = {
+      version: SCAN_RESULTS_VERSION,
+      games: dedupedGames,
+      heavyItems,
+      disks: aggregateDisksWithGames(disks, dedupedGames),
+      scannedAt: Date.now(),
+      errors,
+      cancelled
+    }
+
+    // Un escaneo cancelado deja tamanos a medias: no se guarda en cache ni reemplaza
+    // los datos buenos que el renderer ya tenia.
+    if (!cancelled) {
+      await saveCache(scanResults)
+    }
 
     sendProgress(win, {
-      phase: 'Escaneo completado',
+      phase: cancelled ? 'Escaneo cancelado' : 'Escaneo completado',
       current: total,
       total,
-      detail: `${dedupedGames.length} juegos encontrados`
+      detail: cancelled ? 'Resultados descartados' : `${dedupedGames.length} juegos encontrados`,
+      level: cancelled ? 'error' : 'info'
     })
 
     return scanResults
+  })
+
+  ipcMain.handle('scan:cancel', async () => {
+    scanControl.cancel()
+  })
+
+  ipcMain.handle('scan:pause', async () => {
+    scanControl.pause()
+  })
+
+  ipcMain.handle('scan:resume', async () => {
+    scanControl.resume()
   })
 
   // Settings

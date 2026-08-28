@@ -1,6 +1,6 @@
 import { useScanStore } from '../../store/scan-store'
 import type { Platform } from '../../store/scan-store'
-import { Search } from 'lucide-react'
+import { Search, HardDrive } from 'lucide-react'
 
 const PLATFORMS: { id: Platform | 'all'; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -11,7 +11,8 @@ const PLATFORMS: { id: Platform | 'all'; label: string }[] = [
   { id: 'xbox', label: 'Xbox' },
   { id: 'ubisoft', label: 'Ubisoft' },
   { id: 'ea', label: 'EA' },
-  { id: 'emulator', label: 'Emulator' }
+  { id: 'emulator', label: 'Emulator' },
+  { id: 'other', label: 'Other' }
 ]
 
 const SIZE_CLASSES = [
@@ -27,9 +28,16 @@ const pillActive = 'bg-accent text-bg font-bold border border-accent'
 const pillInactive = 'bg-card text-text-secondary border border-border hover:border-accent/50 hover:text-text'
 
 export default function GameFilters() {
-  const { filters, setFilter, disks } = useScanStore()
+  const filters = useScanStore((s) => s.filters)
+  const setFilter = useScanStore((s) => s.setFilter)
+  const toggleShowHeavy = useScanStore((s) => s.toggleShowHeavy)
+  const games = useScanStore((s) => s.games)
+  const heavyItems = useScanStore((s) => s.heavyItems)
 
-  const uniqueDrives = disks.filter((d) => d.gameCount > 0).map((d) => d.drive)
+  // Las unidades salen de lo que se esta listando, no de disk.gameCount: con las carpetas
+  // pesadas activadas puede haber filas en un disco que no tiene ni un juego.
+  const source = filters.showHeavy ? [...games, ...heavyItems] : games
+  const uniqueDrives = Array.from(new Set(source.map((i) => i.drive))).sort()
 
   return (
     <div className="space-y-4">
@@ -63,7 +71,7 @@ export default function GameFilters() {
         ))}
       </div>
 
-      {/* Drive pills + Size class */}
+      {/* Drive pills + Size class + Heavy toggle */}
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2">
           <span className="text-mono text-[0.65rem] uppercase tracking-widest text-text-muted mr-1">Drive</span>
@@ -100,6 +108,20 @@ export default function GameFilters() {
             ))}
           </select>
         </div>
+
+        {/* Solo aparece si hay algo pesado que mostrar (se activa en Settings). */}
+        {heavyItems.length > 0 && (
+          <button
+            onClick={toggleShowHeavy}
+            title="Incluye carpetas y archivos pesados que no son juegos"
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-mono text-[0.7rem] uppercase tracking-wider transition-all cursor-pointer ${
+              filters.showHeavy ? pillActive : pillInactive
+            }`}
+          >
+            <HardDrive size={12} />
+            All Storage ({heavyItems.length})
+          </button>
+        )}
       </div>
     </div>
   )

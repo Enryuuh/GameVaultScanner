@@ -51,10 +51,12 @@ export function formatRelativeTime(ts: number): string {
   return `${Math.floor(diff / 86400)} days ago`
 }
 
-export function exportGamesCSV(games: { name: string; platform: string; drive: string; path: string; sizeBytes: number }[]): string {
-  const header = 'Name,Platform,Drive,Path,Size (GB)'
-  const rows = games.map((g) =>
-    `"${g.name.replace(/"/g, '""')}","${g.platform}","${g.drive}","${g.path.replace(/"/g, '""')}",${(g.sizeBytes / (1024 ** 3)).toFixed(2)}`
+export function exportItemsCSV(
+  items: { name: string; platform: string; drive: string; path: string; sizeBytes: number; kind?: string }[]
+): string {
+  const header = 'Name,Kind,Platform,Drive,Path,Size (GB)'
+  const rows = items.map((g) =>
+    `"${g.name.replace(/"/g, '""')}","${g.kind || 'game'}","${g.platform}","${g.drive}","${g.path.replace(/"/g, '""')}",${(g.sizeBytes / (1024 ** 3)).toFixed(2)}`
   )
   return [header, ...rows].join('\n')
 }

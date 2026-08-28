@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useScanStore } from '../../store/scan-store'
 import { formatElapsed } from '../../lib/format'
 import CircularProgress from './CircularProgress'
@@ -7,13 +7,17 @@ import PlatformCards from './PlatformCards'
 import { Play, Pause, X, Zap } from 'lucide-react'
 
 export default function ScanView() {
-  const {
-    scanning, progress, games, scannedAt,
-    setScanning, setProgress, setResults,
-    addScanLog, clearScanLog, scanElapsed, setScanElapsed
-  } = useScanStore()
+  const scanning = useScanStore((s) => s.scanning)
+  const paused = useScanStore((s) => s.paused)
+  const progress = useScanStore((s) => s.progress)
+  const games = useScanStore((s) => s.games)
+  const scannedAt = useScanStore((s) => s.scannedAt)
+  const scanElapsed = useScanStore((s) => s.scanElapsed)
+  const setScanElapsed = useScanStore((s) => s.setScanElapsed)
+  const runScan = useScanStore((s) => s.runScan)
+  const togglePause = useScanStore((s) => s.togglePause)
+  const cancelScan = useScanStore((s) => s.cancelScan)
 
-  const [paused, setPaused] = useState(false)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const percentage = progress
@@ -30,40 +34,7 @@ export default function ScanView() {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [scanning, paused])
-
-  const handleStartScan = async () => {
-    clearScanLog()
-    setScanning(true)
-
-    addScanLog({ timestamp: Date.now(), type: 'SCAN', message: 'Initiating full system scan...' })
-
-    const unsub = window.api.onScanProgress((prog) => {
-      setProgress(prog)
-      addScanLog({
-        timestamp: Date.now(),
-        type: prog.detail ? 'IDENT' : 'SCAN',
-        message: prog.phase
-      })
-    })
-
-    try {
-      const results = await window.api.startScan()
-      if (results) {
-        setResults(results)
-        addScanLog({
-          timestamp: Date.now(),
-          type: 'OK',
-          message: `Scan complete. ${results.games.length} games detected across ${results.disks.length} volumes.`
-        })
-      }
-    } catch (err) {
-      addScanLog({ timestamp: Date.now(), type: 'ERROR', message: `Scan failed: ${err}` })
-    } finally {
-      setScanning(false)
-      unsub()
-    }
-  }
+  }, [scanning, paused, setScanElapsed])
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -75,11 +46,15 @@ export default function ScanView() {
 
             <div className="mt-6 text-center">
               <h2 className="text-mono text-lg font-bold text-text">
-                {scanning ? 'Scan in Progress' : scannedAt ? 'Scan Complete' : 'Ready to Scan'}
+                {scanning
+                  ? paused ? 'Scan Paused' : 'Scan in Progress'
+                  : scannedAt ? 'Scan Complete' : 'Ready to Scan'}
               </h2>
               <p className="text-[0.7rem] text-text-muted mt-1 max-w-sm">
                 {scanning
-                  ? 'Vault kinetic engine is mapping local storage clusters...'
+                  ? paused
+                    ? 'Paused. Resume to continue mapping storage clusters.'
+                    : 'Vault kinetic engine is mapping local storage clusters...'
                   : scannedAt
                     ? `${games.length} games detected across all volumes`
                     : 'Initiate a full system scan to detect all installed games'
@@ -91,7 +66,8 @@ export default function ScanView() {
             {(scanning || scannedAt) && (
               <div className="flex gap-8 mt-6">
                 <div className="text-center">
-                  <div className="text-label">Files Processed</div>
+                  {/* Es el numero de fuentes analizadas (Steam, Epic, ...), no de archivos. */}
+                  <div className="text-label">Sources</div>
                   <div className="text-mono text-sm font-bold text-text mt-1">
                     {progress ? `${progress.current} / ${progress.total}` : '--'}
                   </div>
@@ -109,8 +85,8 @@ export default function ScanView() {
             <div className="flex gap-3 mt-6">
               {!scanning ? (
                 <button
-                  onClick={handleStartScan}
-                  className="flex items-center gap-2 px-6 py-2.5 rounded-lg bg-accent text-bg text-mono text-xs font-bold uppercase tracking-wider hover:bg-accent-light transition-all glow-cyan"
+                  onClick={runScan}
+                  className="flex items-center gap-2 px-6 py-2.5 rounded-lg bg-accent text-bg text-mono text-xs font-bold uppercase tracking-wider hover:bg-accent-light transition-all glow-cyan cursor-pointer"
                 >
                   <Zap size={16} />
                   {scannedAt ? 'Re-Scan' : 'Start Scan'}
@@ -118,14 +94,15 @@ export default function ScanView() {
               ) : (
                 <>
                   <button
-                    onClick={() => setPaused(!paused)}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border text-text-secondary text-mono text-xs uppercase tracking-wider hover:border-accent hover:text-accent transition-all"
+                    onClick={togglePause}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border text-text-secondary text-mono text-xs uppercase tracking-wider hover:border-accent hover:text-accent transition-all cursor-pointer"
                   >
                     {paused ? <Play size={14} /> : <Pause size={14} />}
                     {paused ? 'Resume' : 'Pause'}
                   </button>
                   <button
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red/50 text-red text-mono text-xs uppercase tracking-wider hover:bg-red/10 transition-all"
+                    onClick={cancelScan}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red/50 text-red text-mono text-xs uppercase tracking-wider hover:bg-red/10 transition-all cursor-pointer"
                   >
                     <X size={14} />
                     Cancel Scan

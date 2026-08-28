@@ -7,7 +7,7 @@ import DiskAlerts from './DiskAlerts'
 import { Zap, Trash2, Radar } from 'lucide-react'
 
 export default function DashboardView() {
-  const { scannedAt, scanning, setView } = useScanStore()
+  const { scannedAt, scanning, setView, runScan } = useScanStore()
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -29,11 +29,15 @@ export default function DashboardView() {
         </div>
         <div className="flex flex-col gap-3">
           <button
-            onClick={() => setView('scan')}
-            className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-accent text-bg text-mono text-xs font-bold uppercase tracking-wider hover:bg-accent-light hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 ease-out glow-cyan"
+            disabled={scanning}
+            onClick={() => {
+              setView('scan')
+              runScan()
+            }}
+            className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-accent text-bg text-mono text-xs font-bold uppercase tracking-wider hover:bg-accent-light hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 ease-out glow-cyan cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Zap size={16} />
-            Scan Now
+            {scanning ? 'Scanning...' : scannedAt ? 'Re-Scan' : 'Scan Now'}
           </button>
           <button
             onClick={async () => {

@@ -1,4 +1,4 @@
-import { LayoutDashboard, Gamepad2, Radar, Settings, Zap } from 'lucide-react'
+import { LayoutDashboard, Gamepad2, Radar, Settings, Zap, X, Pause, Play } from 'lucide-react'
 import { useScanStore } from '../../store/scan-store'
 import type { View } from '../../store/scan-store'
 
@@ -10,7 +10,20 @@ const NAV_ITEMS: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
 ]
 
 export default function Sidebar() {
-  const { view, setView, games, scannedAt } = useScanStore()
+  const view = useScanStore((s) => s.view)
+  const setView = useScanStore((s) => s.setView)
+  const games = useScanStore((s) => s.games)
+  const scannedAt = useScanStore((s) => s.scannedAt)
+  const scanning = useScanStore((s) => s.scanning)
+  const paused = useScanStore((s) => s.paused)
+  const progress = useScanStore((s) => s.progress)
+  const runScan = useScanStore((s) => s.runScan)
+  const togglePause = useScanStore((s) => s.togglePause)
+  const cancelScan = useScanStore((s) => s.cancelScan)
+
+  const percentage = progress
+    ? Math.round((progress.current / Math.max(progress.total, 1)) * 100)
+    : 0
 
   return (
     <div className="w-52 bg-surface border-r border-border flex flex-col">
@@ -43,6 +56,47 @@ export default function Sidebar() {
         ))}
       </nav>
 
+      {/* Scan control: siempre visible, en cualquier vista */}
+      <div className="px-3 pb-3">
+        {!scanning ? (
+          <button
+            onClick={runScan}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-accent text-bg text-mono text-[0.7rem] font-bold uppercase tracking-wider hover:bg-accent-light transition-all glow-cyan cursor-pointer"
+          >
+            <Zap size={14} />
+            {scannedAt ? 'Re-Scan' : 'Scan Now'}
+          </button>
+        ) : (
+          <div className="space-y-2">
+            <div className="text-mono text-[0.6rem] text-text-secondary text-center">
+              {paused ? 'Paused' : 'Scanning'} · {percentage}%
+            </div>
+            <div className="w-full h-1.5 bg-bg rounded overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${paused ? 'bg-yellow' : 'bg-accent'}`}
+                style={{ width: `${percentage}%` }}
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={togglePause}
+                className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border border-border text-text-secondary text-mono text-[0.6rem] uppercase tracking-wider hover:border-accent hover:text-accent transition-all cursor-pointer"
+              >
+                {paused ? <Play size={11} /> : <Pause size={11} />}
+                {paused ? 'Resume' : 'Pause'}
+              </button>
+              <button
+                onClick={cancelScan}
+                className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border border-red/50 text-red text-mono text-[0.6rem] uppercase tracking-wider hover:bg-red/10 transition-all cursor-pointer"
+              >
+                <X size={11} />
+                Stop
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Footer */}
       <div className="p-3 border-t border-border">
         {scannedAt && (
@@ -51,7 +105,7 @@ export default function Sidebar() {
           </div>
         )}
         <div className="text-mono text-[0.5rem] text-text-muted text-center mt-2 opacity-50">
-          v1.0.0
+          v{__APP_VERSION__}
         </div>
       </div>
     </div>

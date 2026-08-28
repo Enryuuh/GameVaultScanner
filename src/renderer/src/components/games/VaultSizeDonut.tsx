@@ -3,9 +3,14 @@ import { formatBytesShort, percentUsed } from '../../lib/format'
 interface VaultSizeDonutProps {
   totalSize: number
   totalCapacity: number
+  label?: string
 }
 
-export default function VaultSizeDonut({ totalSize, totalCapacity }: VaultSizeDonutProps) {
+export default function VaultSizeDonut({
+  totalSize,
+  totalCapacity,
+  label = 'Total Vault Size'
+}: VaultSizeDonutProps) {
   const pct = percentUsed(totalSize, totalCapacity)
   const size = 70
   const strokeWidth = 6
@@ -34,7 +39,7 @@ export default function VaultSizeDonut({ totalSize, totalCapacity }: VaultSizeDo
         </div>
       </div>
       <div>
-        <div className="text-label">Total Vault Size</div>
+        <div className="text-label">{label}</div>
         <div className="text-mono text-lg font-bold text-text">{formatBytesShort(totalSize)}</div>
       </div>
     </div>

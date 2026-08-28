@@ -34,6 +34,22 @@ function createWindow(): void {
   }
 }
 
+// Una sola instancia: dos ventanas compartirian el mismo control de escaneo y una
+// cancelaria el escaneo de la otra.
+const gotTheLock = app.requestSingleInstanceLock()
+
+if (!gotTheLock) {
+  app.quit()
+}
+
+app.on('second-instance', () => {
+  const [win] = BrowserWindow.getAllWindows()
+  if (win) {
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  }
+})
+
 app.whenReady().then(() => {
   app.setAppUserModelId('com.gamevault-scanner.app')
 

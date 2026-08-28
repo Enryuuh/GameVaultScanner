@@ -1,30 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DiskInfo, ScanResults, ScanProgress, DetectedGame, UninstallResult } from '../main/types'
+import type { ScanProgress, ElectronAPI } from '../shared/types'
 
-export interface AppSettings {
-  scanPaths: string[]
-  platformToggles: Record<string, boolean>
-  autoUpdate: boolean
-}
-
-export interface ElectronAPI {
-  startScan: () => Promise<ScanResults | null>
-  getDiskInfo: () => Promise<DiskInfo[]>
-  loadCache: () => Promise<ScanResults | null>
-  onScanProgress: (callback: (progress: ScanProgress) => void) => () => void
-  minimizeWindow: () => void
-  maximizeWindow: () => void
-  closeWindow: () => void
-  loadSettings: () => Promise<AppSettings | null>
-  saveSettings: (settings: AppSettings) => Promise<void>
-  clearCache: () => Promise<boolean>
-  openPath: (path: string) => Promise<void>
-  selectFolder: () => Promise<string | null>
-  uninstallGame: (game: DetectedGame) => Promise<UninstallResult>
-}
+export type { AppSettings, ElectronAPI } from '../shared/types'
 
 const api: ElectronAPI = {
-  startScan: () => ipcRenderer.invoke('scan:start'),
+  startScan: (options) => ipcRenderer.invoke('scan:start', options),
+  cancelScan: () => ipcRenderer.invoke('scan:cancel'),
+  pauseScan: () => ipcRenderer.invoke('scan:pause'),
+  resumeScan: () => ipcRenderer.invoke('scan:resume'),
   getDiskInfo: () => ipcRenderer.invoke('disk:info'),
   loadCache: () => ipcRenderer.invoke('cache:load'),
   onScanProgress: (callback) => {

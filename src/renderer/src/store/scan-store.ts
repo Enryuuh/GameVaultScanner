@@ -1,10 +1,13 @@
 import { create } from 'zustand'
 import type {
   Platform,
+  ItemKind,
   DetectedGame,
   DiskInfo,
   ScanProgress,
   ScanResults,
+  ScanError,
+  ScanOptions,
   UninstallResult
 } from '../../../shared/types'
 
@@ -20,6 +23,8 @@ interface Filters {
   sizeClass: string | null
   sortField: SortField
   sortDirection: SortDirection
+  /** Incluir en la lista lo que pesa pero no es un juego. Apagado por defecto. */
+  showHeavy: boolean
 }
 
 interface ScanLogEntry {
@@ -31,7 +36,8 @@ interface ScanLogEntry {
 interface AppSettings {
   scanPaths: string[]
   platformToggles: Record<Platform, boolean>
-  autoUpdate: boolean
+  includeHeavyFolders: boolean
+  heavyMinBytes: number
 }
 
 const defaultSettings: AppSettings = {
@@ -47,16 +53,20 @@ const defaultSettings: AppSettings = {
     emulator: true,
     other: true
   },
-  autoUpdate: true
+  includeHeavyFolders: false,
+  heavyMinBytes: 1024 ** 3
 }
 
 interface ScanStore {
   // State
   view: View
   scanning: boolean
+  paused: boolean
   progress: ScanProgress | null
   disks: DiskInfo[]
   games: DetectedGame[]
+  heavyItems: DetectedGame[]
+  scanErrors: ScanError[]
   scannedAt: number | null
   filters: Filters
   scanLog: ScanLogEntry[]
@@ -66,46 +76,70 @@ interface ScanStore {
 
   // Actions
   setView: (view: View) => void
-  setScanning: (scanning: boolean) => void
   setProgress: (progress: ScanProgress | null) => void
   setResults: (results: ScanResults) => void
   setDisks: (disks: DiskInfo[]) => void
   setFilter: (key: keyof Filters, value: string | null) => void
-  filteredGames: () => DetectedGame[]
+  toggleShowHeavy: () => void
+  visibleItems: () => DetectedGame[]
   addScanLog: (entry: ScanLogEntry) => void
   clearScanLog: () => void
   setScanElapsed: (elapsed: number) => void
   setPage: (page: number) => void
   setPageSize: (size: number) => void
   setSettings: (settings: Partial<AppSettings>) => void
+  persistSettings: () => void
   addScanPath: (path: string) => void
   removeScanPath: (path: string) => void
   togglePlatform: (platform: Platform) => void
   toggleSort: (field: SortField) => void
+  runScan: () => Promise<void>
+  togglePause: () => void
+  cancelScan: () => void
 }
+
+export function itemKind(item: DetectedGame): ItemKind {
+  return item.kind || 'game'
+}
+
+/** El escaneo vive en el store para que el boton del sidebar y la vista Scan compartan estado. */
+let unsubscribeProgress: (() => void) | null = null
 
 export const useScanStore = create<ScanStore>((set, get) => ({
   view: 'dashboard',
   scanning: false,
+  paused: false,
   progress: null,
   disks: [],
   games: [],
+  heavyItems: [],
+  scanErrors: [],
   scannedAt: null,
-  filters: { drive: null, platform: null, search: '', sizeClass: null, sortField: 'size', sortDirection: 'desc' },
+  filters: {
+    drive: null,
+    platform: null,
+    search: '',
+    sizeClass: null,
+    sortField: 'size',
+    sortDirection: 'desc',
+    showHeavy: false
+  },
   scanLog: [],
   scanElapsed: 0,
   pagination: { page: 1, pageSize: 10 },
   settings: defaultSettings,
 
   setView: (view) => set({ view }),
-  setScanning: (scanning) => set({ scanning }),
   setProgress: (progress) => set({ progress }),
   setResults: (results) =>
     set({
       games: results.games,
+      heavyItems: results.heavyItems || [],
       disks: results.disks,
+      scanErrors: results.errors || [],
       scannedAt: results.scannedAt,
       scanning: false,
+      paused: false,
       progress: null
     }),
   setDisks: (disks) => set({ disks }),
@@ -114,10 +148,17 @@ export const useScanStore = create<ScanStore>((set, get) => ({
       filters: { ...state.filters, [key]: value },
       pagination: { ...state.pagination, page: 1 }
     })),
+  toggleShowHeavy: () =>
+    set((state) => ({
+      filters: { ...state.filters, showHeavy: !state.filters.showHeavy },
+      pagination: { ...state.pagination, page: 1 }
+    })),
 
-  filteredGames: () => {
-    const { games, filters } = get()
-    const filtered = games.filter((g) => {
+  visibleItems: () => {
+    const { games, heavyItems, filters } = get()
+    const source = filters.showHeavy ? [...games, ...heavyItems] : games
+
+    const filtered = source.filter((g) => {
       if (filters.drive && g.drive !== filters.drive) return false
       if (filters.platform && g.platform !== filters.platform) return false
       if (filters.search && !g.name.toLowerCase().includes(filters.search.toLowerCase()))
@@ -159,6 +200,9 @@ export const useScanStore = create<ScanStore>((set, get) => ({
     set((state) => ({ pagination: { ...state.pagination, pageSize: size, page: 1 } })),
   setSettings: (settings) =>
     set((state) => ({ settings: { ...state.settings, ...settings } })),
+  persistSettings: () => {
+    window.api.saveSettings(get().settings)
+  },
   addScanPath: (path) =>
     set((state) => ({
       settings: { ...state.settings, scanPaths: [...state.settings.scanPaths, path] }
@@ -190,11 +234,93 @@ export const useScanStore = create<ScanStore>((set, get) => ({
           : 'desc'
       },
       pagination: { ...state.pagination, page: 1 }
-    }))
+    })),
+
+  runScan: async () => {
+    if (get().scanning) return
+
+    const { settings, clearScanLog, addScanLog } = get()
+    clearScanLog()
+    set({ scanning: true, paused: false, progress: null, scanErrors: [] })
+
+    addScanLog({ timestamp: Date.now(), type: 'SCAN', message: 'Initiating full system scan...' })
+
+    unsubscribeProgress?.()
+    unsubscribeProgress = window.api.onScanProgress((prog) => {
+      set({ progress: prog })
+      get().addScanLog({
+        timestamp: Date.now(),
+        type: prog.level === 'error' ? 'ERROR' : prog.detail ? 'IDENT' : 'SCAN',
+        message: prog.detail ? `${prog.phase} — ${prog.detail}` : prog.phase
+      })
+    })
+
+    const options: ScanOptions = {
+      platformToggles: settings.platformToggles,
+      scanPaths: settings.scanPaths,
+      includeHeavyFolders: settings.includeHeavyFolders,
+      heavyMinBytes: settings.heavyMinBytes
+    }
+
+    try {
+      const results = await window.api.startScan(options)
+
+      if (results?.cancelled) {
+        // Un escaneo cancelado trae tamanos a medias: se descarta y se conserva lo anterior.
+        get().addScanLog({
+          timestamp: Date.now(),
+          type: 'ERROR',
+          message: 'Scan cancelled. Previous results kept.'
+        })
+        set({ scanning: false, paused: false, progress: null })
+      } else if (results) {
+        get().setResults(results)
+        get().addScanLog({
+          timestamp: Date.now(),
+          type: 'OK',
+          message: `Scan complete. ${results.games.length} games detected across ${results.disks.length} volumes.`
+        })
+        for (const err of results.errors || []) {
+          get().addScanLog({
+            timestamp: Date.now(),
+            type: 'ERROR',
+            message: `${err.source}: ${err.message}`
+          })
+        }
+      }
+    } catch (err) {
+      get().addScanLog({ timestamp: Date.now(), type: 'ERROR', message: `Scan failed: ${err}` })
+      set({ scanning: false, paused: false, progress: null })
+    } finally {
+      set({ scanning: false })
+      unsubscribeProgress?.()
+      unsubscribeProgress = null
+    }
+  },
+
+  togglePause: () => {
+    const { scanning, paused } = get()
+    if (!scanning) return
+
+    if (paused) {
+      window.api.resumeScan()
+      set({ paused: false })
+    } else {
+      window.api.pauseScan()
+      set({ paused: true })
+    }
+  },
+
+  cancelScan: () => {
+    if (!get().scanning) return
+    window.api.cancelScan()
+    set({ paused: false })
+    get().addScanLog({ timestamp: Date.now(), type: 'BUSY', message: 'Cancelling scan...' })
+  }
 }))
 
 export type {
-  DiskInfo, DetectedGame, ScanProgress, ScanResults, UninstallResult,
-  Platform, View, Filters, ScanLogEntry, AppSettings,
+  DiskInfo, DetectedGame, ScanProgress, ScanResults, ScanError, ScanOptions, UninstallResult,
+  Platform, ItemKind, View, Filters, ScanLogEntry, AppSettings,
   SortField, SortDirection
 }

@@ -1,5 +1,6 @@
 import ScanPaths from './ScanPaths'
 import PlatformToggles from './PlatformToggles'
+import HeavyScanSettings from './HeavyScanSettings'
 import CacheManagement from './CacheManagement'
 import SystemInfo from './SystemInfo'
 
@@ -11,7 +12,7 @@ export default function SettingsView() {
         <div className="flex items-center gap-2 mt-1">
           <div className="w-2 h-2 rounded-full bg-green" />
           <span className="text-mono text-[0.6rem] text-text-muted uppercase tracking-wider">
-            Vault Kinetic Core v1.0.0-stable
+            Vault Kinetic Core v{__APP_VERSION__}
           </span>
         </div>
       </div>
@@ -25,6 +26,7 @@ export default function SettingsView() {
 
         {/* Right column */}
         <div className="space-y-6">
+          <HeavyScanSettings />
           <CacheManagement />
           <SystemInfo />
         </div>

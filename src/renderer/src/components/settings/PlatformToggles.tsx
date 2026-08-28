@@ -14,13 +14,11 @@ const PLATFORMS: { platform: Platform; label: string; icon: string }[] = [
 ]
 
 export default function PlatformToggles() {
-  const { settings, togglePlatform } = useScanStore()
+  const { settings, togglePlatform, persistSettings } = useScanStore()
 
   const handleToggle = (platform: Platform) => {
     togglePlatform(platform)
-    setTimeout(() => {
-      window.api.saveSettings(useScanStore.getState().settings)
-    }, 0)
+    persistSettings()
   }
 
   return (

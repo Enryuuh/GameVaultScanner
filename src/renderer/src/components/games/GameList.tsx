@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
-import { Gamepad2, RefreshCw, FolderOpen, Download } from 'lucide-react'
-import { useScanStore } from '../../store/scan-store'
-import { formatBytesShort, exportGamesCSV, downloadFile } from '../../lib/format'
+import { Gamepad2, Download } from 'lucide-react'
+import { useScanStore, itemKind } from '../../store/scan-store'
+import { exportItemsCSV, downloadFile } from '../../lib/format'
 import GameFilters from './GameFilters'
 import GameTable from './GameTable'
 import Pagination from './Pagination'
@@ -10,12 +10,14 @@ import StorageDistribution from './StorageDistribution'
 
 export default function GameList() {
   const games = useScanStore((s) => s.games)
+  const heavyItems = useScanStore((s) => s.heavyItems)
   const scannedAt = useScanStore((s) => s.scannedAt)
-  const filteredGames = useScanStore((s) => s.filteredGames)
+  const visibleItems = useScanStore((s) => s.visibleItems)
+  const filters = useScanStore((s) => s.filters)
   const { page, pageSize } = useScanStore((s) => s.pagination)
   const disks = useScanStore((s) => s.disks)
 
-  const filtered = useMemo(() => filteredGames(), [games, useScanStore((s) => s.filters)])
+  const filtered = useMemo(() => visibleItems(), [games, heavyItems, filters, visibleItems])
   const totalSize = useMemo(() => filtered.reduce((sum, g) => sum + g.sizeBytes, 0), [filtered])
 
   // Pagination
@@ -24,6 +26,9 @@ export default function GameList() {
     () => filtered.slice((page - 1) * pageSize, page * pageSize),
     [filtered, page, pageSize]
   )
+
+  const showingHeavy = filters.showHeavy && heavyItems.length > 0
+  const exportBase = showingHeavy ? 'gamevault-storage' : 'gamevault-games'
 
   if (!scannedAt) {
     return (
@@ -35,38 +40,42 @@ export default function GameList() {
     )
   }
 
+  const volumeCount = new Set(filtered.map((i) => i.drive)).size
+
   return (
     <div className="flex flex-col gap-5 h-full animate-fade-in">
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-mono text-2xl font-bold text-text">
-            Games <span className="text-accent">Library</span>
+            {showingHeavy ? 'Storage' : 'Games'} <span className="text-accent">Library</span>
           </h1>
           <p className="text-[0.7rem] text-text-muted mt-1">
-            Advanced kinetic scanning protocol complete. {filtered.length} detected entities across {disks.filter(d => d.gameCount > 0).length} local storage volumes.
+            {showingHeavy
+              ? `Juegos + carpetas y archivos pesados. ${filtered.length} entradas en ${volumeCount} volumenes.`
+              : `Advanced kinetic scanning protocol complete. ${filtered.length} detected entities across ${volumeCount} local storage volumes.`}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => {
-              const csv = exportGamesCSV(filtered)
-              downloadFile(csv, 'gamevault-games.csv', 'text/csv')
+              const csv = exportItemsCSV(filtered)
+              downloadFile(csv, `${exportBase}.csv`, 'text/csv')
             }}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-text-muted text-mono text-[0.65rem] uppercase tracking-wider hover:border-accent hover:text-accent transition-all"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-text-muted text-mono text-[0.65rem] uppercase tracking-wider hover:border-accent hover:text-accent transition-all cursor-pointer"
           >
             <Download size={12} />
             Export CSV
           </button>
           <button
             onClick={() => {
-              const json = JSON.stringify(filtered.map(g => ({
-                name: g.name, platform: g.platform, drive: g.drive,
+              const json = JSON.stringify(filtered.map((g) => ({
+                name: g.name, kind: itemKind(g), platform: g.platform, drive: g.drive,
                 path: g.path, sizeGB: +(g.sizeBytes / (1024 ** 3)).toFixed(2)
               })), null, 2)
-              downloadFile(json, 'gamevault-games.json', 'application/json')
+              downloadFile(json, `${exportBase}.json`, 'application/json')
             }}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-text-muted text-mono text-[0.65rem] uppercase tracking-wider hover:border-accent hover:text-accent transition-all"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-text-muted text-mono text-[0.65rem] uppercase tracking-wider hover:border-accent hover:text-accent transition-all cursor-pointer"
           >
             <Download size={12} />
             Export JSON
@@ -79,7 +88,11 @@ export default function GameList() {
         <div className="flex-1">
           <GameFilters />
         </div>
-        <VaultSizeDonut totalSize={totalSize} totalCapacity={disks.reduce((s, d) => s + d.totalBytes, 0)} />
+        <VaultSizeDonut
+          totalSize={totalSize}
+          totalCapacity={disks.reduce((s, d) => s + d.totalBytes, 0)}
+          label={showingHeavy ? 'Listed Size' : 'Total Vault Size'}
+        />
       </div>
 
       {/* Table */}

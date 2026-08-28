@@ -2,13 +2,13 @@ import { useScanStore } from '../../store/scan-store'
 import { Folder, Plus, X } from 'lucide-react'
 
 export default function ScanPaths() {
-  const { settings, addScanPath, removeScanPath } = useScanStore()
+  const { settings, addScanPath, removeScanPath, persistSettings } = useScanStore()
 
   const handleAddFolder = async () => {
     const path = await window.api.selectFolder()
     if (path) {
       addScanPath(path)
-      window.api.saveSettings(useScanStore.getState().settings)
+      persistSettings()
     }
   }
 
@@ -17,7 +17,7 @@ export default function ScanPaths() {
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="text-mono text-sm font-bold text-text">Scan Paths</h3>
-          <p className="text-[0.6rem] text-text-muted mt-0.5">Directories indexed for game library detection</p>
+          <p className="text-[0.6rem] text-text-muted mt-0.5">Cada subcarpeta se trata como una instalacion y se incluye en el escaneo</p>
         </div>
         <button
           onClick={handleAddFolder}
@@ -47,7 +47,7 @@ export default function ScanPaths() {
               <button
                 onClick={() => {
                   removeScanPath(path)
-                  window.api.saveSettings(useScanStore.getState().settings)
+                  persistSettings()
                 }}
                 className="w-6 h-6 flex items-center justify-center rounded hover:bg-red/20 transition-colors"
               >
