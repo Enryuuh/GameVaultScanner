@@ -20,16 +20,24 @@ Aplicacion de escritorio que escanea automaticamente todos tus discos duros y de
 - **Vista Scan dedicada**: Progreso circular, log en tiempo real estilo terminal
 - **Settings**: Configura scanners por plataforma, gestion de cache, scan paths personalizados
 - **Cache inteligente**: Guarda resultados 24h para escaneos rapidos
+- **Desinstalar juegos**: Desde la Biblioteca, usando el desinstalador oficial de cada plataforma
 - **Sin instalacion**: Descarga, descomprime y ejecuta
 
 ## Descarga
 
-1. Ve a [Releases](https://github.com/Enryuuh/GameVaultScanner/releases)
-2. Descarga `GameVaultScanner-v1.1.0-win64.zip`
-3. Descomprime en cualquier carpeta
-4. Ejecuta `ViewerStorage.exe`
+1. Ve a **[la ultima release](https://github.com/Enryuuh/GameVaultScanner/releases/latest)**
+2. Descarga el archivo `GameVaultScanner-vX.Y.Z-win64.zip`
+3. Descomprime **en una carpeta nueva y vacia** (el zip contiene la app suelta, no una carpeta raiz)
+4. Ejecuta `GameVault Scanner.exe`
+
+Eso es todo: es portable, no hay instalador ni dependencias que instalar.
 
 **Requisitos**: Windows 10/11 (64-bit). No necesita Node.js ni instalacion.
+
+### Desinstalar la app
+
+Borra la carpeta donde la descomprimiste. Si quieres eliminar tambien el cache de escaneos,
+borra `%APPDATA%/gamevault-scanner`.
 
 ## Nota sobre Windows Defender / SmartScreen
 
@@ -63,7 +71,7 @@ En la vista Games Library, usa los botones **"Export CSV"** o **"Export JSON"** 
 ## Como funciona
 
 ```
-1. Lectura de discos -> WMIC (Windows Management Instrumentation)
+1. Lectura de discos -> Get-PSDrive (PowerShell)
 2. Lectura de launchers -> Archivos de config + Registro de Windows
 3. Escaneo de carpetas -> Busqueda recursiva de instalaciones
 4. Analisis -> Calculo de tamano total y ubicacion
@@ -92,13 +100,22 @@ npm run dev
 # Build de produccion
 npm run build
 
-# Crear .exe para distribucion
-npm run build:win
 ```
+
+### Empaquetar para distribucion
+
+`npm run build:win` falla en este repo por los symlinks de macOS dentro de winCodeSign.
+Usa el script de empaquetado, que hace build + empaquetado + asar + zip:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/pack-win.ps1
+```
+
+Genera `GameVaultScanner-v<version>-win64.zip` en la raiz del repo, listo para subir a Releases.
 
 ## Licencia
 
-MIT
+Este proyecto se distribuye bajo licencia MIT. Ver [LICENSE](LICENSE).
 
 ---
 
