@@ -26,7 +26,7 @@ Aplicacion de escritorio que escanea automaticamente todos tus discos duros y de
 ## Descarga
 
 1. Ve a **[la ultima release](https://github.com/Enryuuh/GameVaultScanner/releases/latest)**
-2. Descarga el archivo `GameVaultScanner-vX.Y.Z-win64.zip`
+2. Descarga el archivo `.zip` que aparece abajo, en **Assets**
 3. Descomprime **en una carpeta nueva y vacia** (el zip contiene la app suelta, no una carpeta raiz)
 4. Ejecuta `GameVault Scanner.exe`
 
@@ -99,7 +99,6 @@ npm run dev
 
 # Build de produccion
 npm run build
-
 ```
 
 ### Empaquetar para distribucion
