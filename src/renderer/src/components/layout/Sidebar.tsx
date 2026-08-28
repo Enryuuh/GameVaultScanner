@@ -16,6 +16,7 @@ export default function Sidebar() {
   const scannedAt = useScanStore((s) => s.scannedAt)
   const scanning = useScanStore((s) => s.scanning)
   const paused = useScanStore((s) => s.paused)
+  const cancelling = useScanStore((s) => s.cancelling)
   const progress = useScanStore((s) => s.progress)
   const runScan = useScanStore((s) => s.runScan)
   const togglePause = useScanStore((s) => s.togglePause)
@@ -69,28 +70,30 @@ export default function Sidebar() {
         ) : (
           <div className="space-y-2">
             <div className="text-mono text-[0.6rem] text-text-secondary text-center">
-              {paused ? 'Paused' : 'Scanning'} · {percentage}%
+              {cancelling ? 'Stopping...' : paused ? 'Paused' : 'Scanning'} · {percentage}%
             </div>
             <div className="w-full h-1.5 bg-bg rounded overflow-hidden">
               <div
-                className={`h-full transition-all duration-300 ${paused ? 'bg-yellow' : 'bg-accent'}`}
+                className={`h-full transition-all duration-300 ${cancelling ? 'bg-red' : paused ? 'bg-yellow' : 'bg-accent'}`}
                 style={{ width: `${percentage}%` }}
               />
             </div>
             <div className="flex gap-2">
               <button
                 onClick={togglePause}
-                className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border border-border text-text-secondary text-mono text-[0.6rem] uppercase tracking-wider hover:border-accent hover:text-accent transition-all cursor-pointer"
+                disabled={cancelling}
+                className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border border-border text-text-secondary text-mono text-[0.6rem] uppercase tracking-wider hover:border-accent hover:text-accent transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {paused ? <Play size={11} /> : <Pause size={11} />}
                 {paused ? 'Resume' : 'Pause'}
               </button>
               <button
                 onClick={cancelScan}
-                className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border border-red/50 text-red text-mono text-[0.6rem] uppercase tracking-wider hover:bg-red/10 transition-all cursor-pointer"
+                disabled={cancelling}
+                className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border border-red/50 text-red text-mono text-[0.6rem] uppercase tracking-wider hover:bg-red/10 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <X size={11} />
-                Stop
+                {cancelling ? 'Stopping' : 'Stop'}
               </button>
             </div>
           </div>

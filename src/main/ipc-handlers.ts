@@ -16,6 +16,7 @@ import { scanHeavyItems } from './scanners/heavy-scanner'
 import { uninstallGame } from './uninstall'
 import { scanControl } from './scan-control'
 import { abortSizeProbes } from './utils/fast-size'
+import { abortPowerShell } from './utils/powershell'
 import { SCAN_RESULTS_VERSION } from './types'
 import type {
   DetectedGame,
@@ -200,6 +201,11 @@ export function registerIpcHandlers(): void {
           allGames.push(...found)
           advance(`${scanner.name} completado`, `${found.length} juegos`)
         } catch (err) {
+          if (scanControl.cancelled) {
+            // El fallo es que le matamos el proceso al cancelar, no un error del scanner.
+            advance(`${scanner.name} interrumpido`)
+            return
+          }
           const message = err instanceof Error ? err.message : String(err)
           errors.push({ source: scanner.name, message })
           advance(`${scanner.name} fallo`, message, 'error')
@@ -286,8 +292,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('scan:cancel', async () => {
     scanControl.cancel()
-    // Mata los robocopy en vuelo: si no, cancelar esperaria a que terminen.
+    // Mata los procesos hijo en vuelo. Sin esto, cancelar tenia que esperar a que
+    // terminaran consultas como Get-AppxPackage, que tardan decenas de segundos.
     abortSizeProbes()
+    abortPowerShell()
   })
 
   ipcMain.handle('scan:pause', async () => {

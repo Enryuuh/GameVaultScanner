@@ -62,6 +62,8 @@ interface ScanStore {
   view: View
   scanning: boolean
   paused: boolean
+  /** Se pidio cancelar y el escaneo aun se esta desmontando. */
+  cancelling: boolean
   progress: ScanProgress | null
   disks: DiskInfo[]
   games: DetectedGame[]
@@ -112,6 +114,7 @@ export const useScanStore = create<ScanStore>((set, get) => ({
   view: 'dashboard',
   scanning: false,
   paused: false,
+  cancelling: false,
   progress: null,
   disks: [],
   games: [],
@@ -143,6 +146,7 @@ export const useScanStore = create<ScanStore>((set, get) => ({
       scannedAt: results.scannedAt,
       scanning: false,
       paused: false,
+      cancelling: false,
       progress: null
     }),
   setDisks: (disks) => set({ disks }),
@@ -249,7 +253,7 @@ export const useScanStore = create<ScanStore>((set, get) => ({
 
     const { settings, clearScanLog, addScanLog } = get()
     clearScanLog()
-    set({ scanning: true, paused: false, progress: null, scanErrors: [] })
+    set({ scanning: true, paused: false, cancelling: false, progress: null, scanErrors: [] })
 
     addScanLog({ timestamp: Date.now(), type: 'SCAN', message: 'Initiating full system scan...' })
 
@@ -280,7 +284,7 @@ export const useScanStore = create<ScanStore>((set, get) => ({
           type: 'ERROR',
           message: 'Scan cancelled. Previous results kept.'
         })
-        set({ scanning: false, paused: false, progress: null })
+        set({ scanning: false, paused: false, cancelling: false, progress: null })
       } else if (results) {
         get().setResults(results)
         get().addScanLog({
@@ -298,9 +302,9 @@ export const useScanStore = create<ScanStore>((set, get) => ({
       }
     } catch (err) {
       get().addScanLog({ timestamp: Date.now(), type: 'ERROR', message: `Scan failed: ${err}` })
-      set({ scanning: false, paused: false, progress: null })
+      set({ scanning: false, paused: false, cancelling: false, progress: null })
     } finally {
-      set({ scanning: false })
+      set({ scanning: false, cancelling: false })
       unsubscribeProgress?.()
       unsubscribeProgress = null
     }
@@ -320,9 +324,11 @@ export const useScanStore = create<ScanStore>((set, get) => ({
   },
 
   cancelScan: () => {
-    if (!get().scanning) return
+    if (!get().scanning || get().cancelling) return
     window.api.cancelScan()
-    set({ paused: false })
+    // Marcar el estado enseguida: algunas consultas al sistema tardan en desmontarse y
+    // sin esto la vista seguiria diciendo "Scan in Progress" como si no hubieras pulsado.
+    set({ paused: false, cancelling: true })
     get().addScanLog({ timestamp: Date.now(), type: 'BUSY', message: 'Cancelling scan...' })
   }
 }))

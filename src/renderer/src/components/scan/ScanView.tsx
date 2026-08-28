@@ -9,6 +9,7 @@ import { Play, Pause, X, Zap } from 'lucide-react'
 export default function ScanView() {
   const scanning = useScanStore((s) => s.scanning)
   const paused = useScanStore((s) => s.paused)
+  const cancelling = useScanStore((s) => s.cancelling)
   const progress = useScanStore((s) => s.progress)
   const games = useScanStore((s) => s.games)
   const scannedAt = useScanStore((s) => s.scannedAt)
@@ -47,12 +48,14 @@ export default function ScanView() {
             <div className="mt-6 text-center">
               <h2 className="text-mono text-lg font-bold text-text">
                 {scanning
-                  ? paused ? 'Scan Paused' : 'Scan in Progress'
+                  ? cancelling ? 'Cancelling...' : paused ? 'Scan Paused' : 'Scan in Progress'
                   : scannedAt ? 'Scan Complete' : 'Ready to Scan'}
               </h2>
               <p className="text-[0.7rem] text-text-muted mt-1 max-w-sm">
                 {scanning
-                  ? paused
+                  ? cancelling
+                    ? 'Stopping. Waiting for running system queries to unwind...'
+                    : paused
                     ? 'Paused. Resume to continue mapping storage clusters.'
                     : 'Vault kinetic engine is mapping local storage clusters...'
                   : scannedAt
@@ -95,17 +98,19 @@ export default function ScanView() {
                 <>
                   <button
                     onClick={togglePause}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border text-text-secondary text-mono text-xs uppercase tracking-wider hover:border-accent hover:text-accent transition-all cursor-pointer"
+                    disabled={cancelling}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border text-text-secondary text-mono text-xs uppercase tracking-wider hover:border-accent hover:text-accent transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {paused ? <Play size={14} /> : <Pause size={14} />}
                     {paused ? 'Resume' : 'Pause'}
                   </button>
                   <button
                     onClick={cancelScan}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red/50 text-red text-mono text-xs uppercase tracking-wider hover:bg-red/10 transition-all cursor-pointer"
+                    disabled={cancelling}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red/50 text-red text-mono text-xs uppercase tracking-wider hover:bg-red/10 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <X size={14} />
-                    Cancel Scan
+                    {cancelling ? 'Cancelling...' : 'Cancel Scan'}
                   </button>
                 </>
               )}
