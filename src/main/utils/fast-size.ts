@@ -118,6 +118,7 @@ export async function calculateFolderSize(folderPath: string): Promise<number> {
   if (shallow && !shallow.hasSubdirs) {
     let total = 0
     for (const entry of shallow.files) {
+      if (scanControl.cancelled) return 0
       try {
         total += (await stat(join(folderPath, entry.name))).size
       } catch {}
@@ -128,6 +129,9 @@ export async function calculateFolderSize(folderPath: string): Promise<number> {
   await acquire()
   let bytes: number | null = null
   try {
+    // Se pudo cancelar mientras esperaba turno: abortSizeProbes solo mata los que ya
+    // estaban corriendo, y sin esto la cola seguiria lanzando procesos nuevos.
+    if (scanControl.cancelled) return 0
     bytes = await robocopySize(folderPath)
   } catch {
     bytes = null
