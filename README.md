@@ -77,7 +77,7 @@ En la vista Games Library, usa los botones **"Export CSV"** o **"Export JSON"** 
 ```
 1. Lectura de discos -> Win32_LogicalDisk (PowerShell/CIM)
 2. Lectura de launchers -> Archivos de config + Registro de Windows
-3. Medicion de tamanos -> robocopy en modo listado (~19x mas rapido que recorrer en JS)
+3. Medicion de tamanos -> robocopy en modo listado para subarboles grandes
 4. Analisis -> Calculo de tamano total y ubicacion
 5. Cache -> Se guarda 24h en %APPDATA%/gamevault-scanner/cache.json
 ```

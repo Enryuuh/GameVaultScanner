@@ -1,15 +1,21 @@
 import { execFile } from 'child_process'
 import type { ChildProcess } from 'child_process'
+import { readdir, stat } from 'fs/promises'
+import type { Dirent } from 'fs'
+import { join } from 'path'
 import { scanControl } from '../scan-control'
-import { calculateFolderSizeJS } from './size-calculator'
+import { calculateFolderSize as walkInJS } from './size-calculator'
 
 /**
  * Tamano de carpeta usando robocopy en modo listado (/L: no copia nada).
  *
- * robocopy es el recorredor de directorios nativo de Windows y es ~19x mas rapido que
- * recorrer el arbol desde Node haciendo un stat() por archivo. Medido sobre node_modules
- * (15.233 archivos): 3.790 ms recorriendo en JS contra 200 ms con robocopy, y el total
- * de bytes coincide exactamente.
+ * robocopy es el recorredor de directorios nativo de Windows. Medido sobre D:\proyectos
+ * (917.128 archivos, 114 GB): 54 s con robocopy contra 652 s recorriendo el arbol desde
+ * Node, o sea 12x. El total de bytes coincide exactamente.
+ *
+ * Pero lanzar un proceso cuesta ~300 ms, asi que en carpetas pequenas SALE PERDIENDO:
+ * sobre una de 0,07 GB, 360 ms con robocopy contra 107 ms recorriendola. Por eso las
+ * carpetas hoja (sin subcarpetas) se resuelven aqui mismo sin lanzar nada.
  */
 
 /** Procesos robocopy simultaneos. Mas no acelera: el cuello es el disco. */
@@ -42,6 +48,23 @@ export function abortSizeProbes(): void {
     } catch {}
   })
   running.clear()
+}
+
+interface ShallowRead {
+  hasSubdirs: boolean
+  files: Dirent[]
+}
+
+async function readShallow(folderPath: string): Promise<ShallowRead | null> {
+  try {
+    const entries = await readdir(folderPath, { withFileTypes: true })
+    return {
+      hasSubdirs: entries.some((e) => e.isDirectory() && !e.isSymbolicLink()),
+      files: entries.filter((e) => e.isFile() && !e.isSymbolicLink())
+    }
+  } catch {
+    return null
+  }
 }
 
 function parseTotalBytes(output: string): number | null {
@@ -89,6 +112,19 @@ export async function calculateFolderSize(folderPath: string): Promise<number> {
   if (scanControl.cancelled) return 0
   if (scanControl.paused) await scanControl.gate()
 
+  // Una carpeta sin subcarpetas se resuelve con unos pocos stat: lanzar un proceso para
+  // eso costaria mas que el trabajo en si, y la mayoria de carpetas del disco son asi.
+  const shallow = await readShallow(folderPath)
+  if (shallow && !shallow.hasSubdirs) {
+    let total = 0
+    for (const entry of shallow.files) {
+      try {
+        total += (await stat(join(folderPath, entry.name))).size
+      } catch {}
+    }
+    return total
+  }
+
   await acquire()
   let bytes: number | null = null
   try {
@@ -102,5 +138,5 @@ export async function calculateFolderSize(folderPath: string): Promise<number> {
   if (bytes !== null) return bytes
   if (scanControl.cancelled) return 0
 
-  return calculateFolderSizeJS(folderPath)
+  return walkInJS(folderPath)
 }

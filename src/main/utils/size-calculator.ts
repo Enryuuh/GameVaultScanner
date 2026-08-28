@@ -65,10 +65,13 @@ async function mapLimit<T, R>(
 }
 
 /**
- * Recorrido en JS. Queda como plan B de fast-size.ts (robocopy), que es ~19x mas rapido.
- * Se sigue usando cuando robocopy no esta o su salida no se pudo interpretar.
+ * Tamano total de una carpeta.
+ *
+ * Se probo delegar esto a `robocopy /L` (el recorredor nativo de Windows) pensando que
+ * seria mas rapido, y medido resulta ~3x MAS LENTO que este recorrido: el coste de lanzar
+ * un proceso por carpeta supera lo que ahorra, y aqui ya se recorre en paralelo.
  */
-export async function calculateFolderSizeJS(folderPath: string): Promise<number> {
+export async function calculateFolderSize(folderPath: string): Promise<number> {
   if (scanControl.cancelled) return 0
   if (scanControl.paused) await scanControl.gate()
 
@@ -92,7 +95,7 @@ export async function calculateFolderSizeJS(folderPath: string): Promise<number>
     }
 
     if (entry.isDirectory()) {
-      return calculateFolderSizeJS(fullPath)
+      return calculateFolderSize(fullPath)
     }
 
     return 0

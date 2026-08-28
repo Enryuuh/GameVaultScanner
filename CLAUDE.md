@@ -68,9 +68,13 @@ El script hace, en orden: build (`electron-vite build`) → empaquetado sin firm
 - La app usa `frame: false` con TitleBar custom (drag region + botones min/max/close)
 - Cache de escaneo se guarda en `%APPDATA%/gamevault-scanner/cache.json` (24h TTL)
 - Los scanners usan registro de Windows (`reg query`) y lectura directa de archivos de config de cada launcher
-- Los tamanos de carpeta se miden con `robocopy /L` (`src/main/utils/fast-size.ts`), ~19x mas
-  rapido que recorrer el arbol con `readdir`+`stat`. El recorrido en JS
-  (`size-calculator.ts:calculateFolderSizeJS`) queda como plan B
+- Los tamanos de carpeta se miden en `utils/fast-size.ts`, que es un hibrido medido:
+  - Carpeta con subcarpetas -> `robocopy /L` (recorredor nativo). Sobre `D:\proyectos`
+    (917.128 archivos): 54 s contra 652 s recorriendo desde Node, o sea 12x
+  - Carpeta hoja (sin subcarpetas) -> `stat` directo. Lanzar un proceso cuesta ~300 ms y
+    en carpetas pequenas sale perdiendo (360 ms robocopy contra 107 ms recorriendola)
+  - `size-calculator.ts` mantiene el recorrido en JS, usado como plan B y para las hojas
+  - Al cancelar hay que matar los robocopy en vuelo (`abortSizeProbes`)
 - `scan:start` recibe `ScanOptions` desde el renderer; el proceso main NO lee `settings.json`
   por su cuenta
 - `npm run typecheck` es necesario: `electron-vite build` no comprueba tipos

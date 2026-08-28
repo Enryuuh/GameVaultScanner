@@ -29,6 +29,9 @@ import type {
 
 const CACHE_MAX_AGE = 24 * 60 * 60 * 1000 // 24 hours
 
+/** Minimo entre avisos de progreso del escaneo de carpetas pesadas. */
+const HEAVY_PROGRESS_INTERVAL = 300
+
 const DEFAULT_OPTIONS: ScanOptions = {
   platformToggles: {
     steam: true,
@@ -220,6 +223,7 @@ export function registerIpcHandlers(): void {
     dedupedGames.sort((a, b) => b.sizeBytes - a.sizeBytes)
 
     let heavyItems: DetectedGame[] = []
+    let lastHeavyProgress = 0
     if (options.includeHeavyFolders && !scanControl.cancelled) {
       try {
         heavyItems = await scanHeavyItems({
@@ -229,13 +233,19 @@ export function registerIpcHandlers(): void {
             .map((d) => ({ path: `${d.drive}\\`, drive: d.drive })),
           minBytes: options.heavyMinBytes,
           excludeGames: dedupedGames.map((g) => ({ path: g.path, sizeBytes: g.sizeBytes })),
-          onProgress: (detail) =>
+          onProgress: (detail) => {
+            // Se emite una carpeta por aviso; sin freno son miles de mensajes IPC
+            // y de lineas de log para algo que solo se mira de reojo.
+            const now = Date.now()
+            if (now - lastHeavyProgress < HEAVY_PROGRESS_INTERVAL) return
+            lastHeavyProgress = now
             sendProgress(win, {
               phase: 'Analizando carpetas pesadas...',
               current: completed,
               total,
               detail
             })
+          }
         })
         advance('Carpetas pesadas analizadas', `${heavyItems.length} entradas`)
       } catch (err) {

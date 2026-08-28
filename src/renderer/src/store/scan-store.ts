@@ -102,6 +102,9 @@ export function itemKind(item: DetectedGame): ItemKind {
   return item.kind || 'game'
 }
 
+/** Tope de lineas del log en pantalla. */
+const MAX_LOG_ENTRIES = 400
+
 /** El escaneo vive en el store para que el boton del sidebar y la vista Scan compartan estado. */
 let unsubscribeProgress: (() => void) | null = null
 
@@ -191,7 +194,12 @@ export const useScanStore = create<ScanStore>((set, get) => ({
   },
 
   addScanLog: (entry) =>
-    set((state) => ({ scanLog: [...state.scanLog, entry] })),
+    set((state) => {
+      // El escaneo de carpetas pesadas emite una linea por carpeta: sin tope el log
+      // crece a miles de entradas y el render se arrastra.
+      const next = [...state.scanLog, entry]
+      return { scanLog: next.length > MAX_LOG_ENTRIES ? next.slice(-MAX_LOG_ENTRIES) : next }
+    }),
   clearScanLog: () => set({ scanLog: [], scanElapsed: 0 }),
   setScanElapsed: (elapsed) => set({ scanElapsed: elapsed }),
   setPage: (page) =>
