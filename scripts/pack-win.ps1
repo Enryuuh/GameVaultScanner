@@ -13,6 +13,8 @@ $zip = "GameVaultScanner-v$version-win64.zip"
 $exe = 'dist\GameVault Scanner.exe'
 
 Write-Host '==> Compilando'
+# Rust guarda en el .exe las rutas de compilacion, con el nombre de usuario de Windows.
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~"
 # --no-bundle: sin instalador. La interfaz queda dentro del .exe.
 npx tauri build --no-bundle
 if ($LASTEXITCODE -ne 0) { throw 'tauri build fallo' }
