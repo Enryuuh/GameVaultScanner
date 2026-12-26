@@ -1,125 +1,64 @@
 # GameVault Scanner
 
-Aplicacion de escritorio que escanea automaticamente todos tus discos duros y detecta videojuegos instalados, mostrando **donde estan**, **cuanto espacio ocupan** y **en que plataforma estan** (Steam, Epic, GOG, Battle.net, etc).
+Encuentra los videojuegos instalados en tu PC y te dice **dónde están**, **cuánto ocupan** y **de qué tienda son**.
 
-## Caracteristicas
+## Qué hace
 
-- **Escaneo multi-plataforma**: Detecta juegos de 10+ fuentes
-  - Steam, Epic Games, GOG Galaxy, Battle.net
-  - Xbox / Microsoft Store, Ubisoft Connect, EA App / Origin
-  - Emuladores (RetroArch, Dolphin, PCSX2, Cemu, Ryujinx, etc.)
-  - Registro de Windows (fallback)
-
-- **Analisis por disco**: Visualiza que juego ocupa cuanto espacio en cada disco
-- **Dashboard interactivo**: Graficos en tiempo real con Kinetic Storage Map
-- **Busqueda y filtros**: Filtra por plataforma, disco, rango de tamano
-- **Ordenamiento por columna**: Click en los headers para ordenar por nombre, tamano, plataforma, disco o fecha
-- **Exportar CSV/JSON**: Descarga tu lista de juegos completa
-- **Alertas de disco**: Aviso cuando un disco esta >90% lleno (warning) o >95% (critical)
-- **Scan pausable y cancelable**: Pausa, reanuda o para el escaneo en cualquier momento
-- **Vista Scan dedicada**: Progreso circular, log en tiempo real estilo terminal
-- **Settings**: Configura scanners por plataforma, gestion de cache, scan paths personalizados
-- **Cache inteligente**: Guarda resultados 24h para escaneos rapidos
-- **Desinstalar juegos**: Desde la Biblioteca, usando el desinstalador oficial de cada plataforma
-- **Analisis de todo el almacenamiento** (opcional): Ademas de juegos, lista las carpetas y
-  archivos que mas ocupan en tus discos. Se activa en Settings y se muestra con el filtro
-  "All Storage" en la biblioteca
-- **Boton de re-escaneo permanente**: Disponible desde cualquier vista, con pausa y parada reales
-- **Sin instalacion**: Descarga, descomprime y ejecuta
+- **Busca en todas partes**: Steam, Epic Games, Xbox / Microsoft Store, EA App, Ubisoft Connect, Battle.net, GOG, emuladores (RetroArch, Dolphin, PCSX2, Cemu, Ryujinx...) y juegos con instalador propio (Riot, Rockstar, Roblox...)
+- **Un estante por disco**: las portadas de tus juegos, cada una tan ancha como lo que ocupa
+- **Ideas para liberar espacio**: juegos grandes que llevas más de seis meses sin abrir (según Steam)
+- **Biblioteca** con búsqueda, filtros por tienda, disco y tamaño, y exportación a CSV o JSON
+- **Desinstalar** con el desinstalador oficial de cada juego. La app nunca borra carpetas por su cuenta
+- **Análisis completo** (opcional): también lista las carpetas y archivos que más ocupan, sean o no juegos
+- **Tema claro y oscuro**, según Windows o a tu elección
 
 ## Descarga
 
-1. Ve a **[la ultima release](https://github.com/Enryuuh/GameVaultScanner/releases/latest)**
-2. Descarga el archivo `.zip` que aparece abajo, en **Assets**
-3. Descomprime **en una carpeta nueva y vacia** (el zip contiene la app suelta, no una carpeta raiz)
-4. Ejecuta `GameVault Scanner.exe`
+1. Ve a la **[última versión](https://github.com/Enryuuh/GameVaultScanner/releases/latest)**
+2. Descarga el `.zip` que aparece en **Assets**
+3. Descomprímelo donde quieras y abre `GameVault Scanner.exe`
 
-Eso es todo: es portable, no hay instalador ni dependencias que instalar.
+Es un único archivo, sin instalador.
 
-**Requisitos**: Windows 10/11 (64-bit). No necesita Node.js ni instalacion.
+**Requisitos**: Windows 10 u 11 de 64 bits. Usa WebView2, que viene con Windows 11 y con Windows 10 actualizado. Si falta, se descarga desde [la página de Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-### Desinstalar la app
+Para quitar la app, borra el archivo. Sus datos están en `%APPDATA%\gamevault-scanner` y `%LOCALAPPDATA%\com.gamevault-scanner.app`.
 
-Borra la carpeta donde la descomprimiste. Si quieres eliminar tambien el cache de escaneos,
-borra `%APPDATA%/gamevault-scanner`.
+### Aviso de Windows SmartScreen
 
-## Nota sobre Windows Defender / SmartScreen
+La primera vez, Windows puede mostrar **"Windows protegió su PC"**, porque la app no tiene firma de código. Pulsa **Más información** y luego **Ejecutar de todas formas**.
 
-Al ejecutar la app por primera vez, Windows puede mostrar un aviso de **"Windows protegio su equipo"**. Esto es normal y ocurre con cualquier aplicacion que no tiene un certificado de firma de codigo (code signing). La app es completamente segura y de codigo abierto.
+## Cómo funciona
 
-**Para continuar:**
-1. Haz click en **"Mas informacion"**
-2. Haz click en **"Ejecutar de todas formas"**
+El motor está escrito en Rust. Lee los archivos de cada tienda y el registro de Windows directamente, y mide las carpetas en paralelo con la API de archivos del sistema, sin lanzar PowerShell ni otros procesos.
 
-Esto solo ocurre la primera vez que abres la app.
+La interfaz (React) vive dentro del mismo `.exe` gracias a [Tauri](https://tauri.app).
 
-## Uso
+Qué cuenta como juego:
 
-1. Abre la app
-2. Presiona el boton **"Scan Now"** o navega a la vista Scan
-3. Espera a que termine el escaneo
-4. Navega entre **Dashboard** (graficos), **Games** (lista detallada), **Scan** (progreso) y **Settings** (configuracion)
-
-### Filtros disponibles en Games Library
-
-- **Plataforma**: Steam, Epic, GOG, Battle.net, Xbox, Ubisoft, EA, Emulator
-- **Disco**: C:, D:, E:, etc.
-- **Tamano**: < 1 GB, 1-10 GB, 10-50 GB, 50-100 GB, > 100 GB
-- **Busqueda**: Por nombre del juego
-- **Ordenamiento**: Click en las columnas (Name, Platform, Size, Drive, Installed)
-
-### Exportar datos
-
-En la vista Games Library, usa los botones **"Export CSV"** o **"Export JSON"** para descargar tu lista de juegos.
-
-## Como funciona
-
-```
-1. Lectura de discos -> Win32_LogicalDisk (PowerShell/CIM)
-2. Lectura de launchers -> Archivos de config + Registro de Windows
-3. Medicion de tamanos -> robocopy en modo listado para subarboles grandes
-4. Analisis -> Calculo de tamano total y ubicacion
-5. Cache -> Se guarda 24h en %APPDATA%/gamevault-scanner/cache.json
-```
-
-## Tech Stack
-
-- **Electron 33** — App de escritorio multiplataforma
-- **React 19 + TypeScript** — UI moderna y tipada
-- **Tailwind CSS 4** — Estilos optimizados
-- **Zustand** — Estado global minimalista
-- **Recharts** — Graficos interactivos
-- **Lucide React** — Iconos
-- **electron-vite** — Bundler optimizado para Electron
+- **Xbox / Microsoft Store**: los paquetes con `MicrosoftGame.config` o que usan Xbox Live. Un juego UWP antiguo sin Xbox Live no aparecerá
+- **Fuera de tiendas**: programas de editoras de juegos conocidas, o cuya carpeta contiene un motor de juego (Unity, Unreal, GameMaker...)
+- Si falta alguno, añade su carpeta en **Ajustes > Carpetas propias**
 
 ## Desarrollo
 
+Necesitas Node.js 20 o posterior, [Rust](https://rustup.rs) y las herramientas de C++ de Visual Studio.
+
 ```bash
-# Instalar dependencias
 npm install
-
-# Modo desarrollo
-npm run dev
-
-# Build de produccion
-npm run build
+npm run dev         # abre la app con recarga en vivo
+npm test            # pruebas del motor
+npm run typecheck   # tipos de la interfaz
 ```
 
-### Empaquetar para distribucion
-
-`npm run build:win` falla en este repo por los symlinks de macOS dentro de winCodeSign.
-Usa el script de empaquetado, que hace build + empaquetado + asar + zip:
+Para generar el `.exe` y el `.zip`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/pack-win.ps1
 ```
 
-Genera `GameVaultScanner-v<version>-win64.zip` en la raiz del repo, listo para subir a Releases.
-
 ## Licencia
 
-Este proyecto se distribuye bajo licencia MIT. Ver [LICENSE](LICENSE).
-
----
+MIT. Ver [LICENSE](LICENSE).
 
 Hecho por [Enryuuh](https://github.com/Enryuuh)

@@ -1,0 +1,68 @@
+// Espejo de src-tauri/src/types.rs
+
+export type Platform =
+  | 'steam' | 'epic' | 'gog' | 'xbox' | 'battlenet' | 'ubisoft' | 'ea' | 'emulator' | 'other'
+
+export type ItemKind = 'game' | 'folder' | 'file'
+
+export interface DetectedGame {
+  name: string
+  path: string
+  sizeBytes: number
+  platform: Platform
+  drive: string
+  kind: ItemKind
+  appId?: string
+  lastPlayed?: number
+  cover?: string
+}
+
+export interface DiskInfo {
+  drive: string
+  label: string
+  totalBytes: number
+  usedBytes: number
+  freeBytes: number
+  driveType: 'fixed' | 'removable' | 'network' | 'virtual' | 'other'
+}
+
+export interface ScanProgress {
+  phase: string
+  /** Entre 0 y 1. */
+  fraction: number
+  detail?: string
+  level: 'info' | 'error'
+}
+
+export interface ScanOptions {
+  platformToggles: Partial<Record<Platform, boolean>>
+  scanPaths: string[]
+  includeHeavyFolders: boolean
+  heavyMinBytes: number
+}
+
+export type Theme = 'system' | 'light' | 'dark'
+
+export interface AppSettings extends ScanOptions {
+  theme: Theme
+}
+
+export interface ScanError {
+  source: string
+  message: string
+}
+
+export interface ScanResults {
+  games: DetectedGame[]
+  heavyItems: DetectedGame[]
+  disks: DiskInfo[]
+  scannedAt: number
+  durationMs: number
+  errors: ScanError[]
+  cancelled: boolean
+}
+
+export interface UninstallResult {
+  ok: boolean
+  message: string
+}

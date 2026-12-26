@@ -1,0 +1,195 @@
+//! Tipos que cruzan al frontend. Su espejo en TypeScript es `src/lib/types.ts`.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Steam,
+    Epic,
+    Gog,
+    Xbox,
+    Battlenet,
+    Ubisoft,
+    Ea,
+    Emulator,
+    Other,
+}
+
+/// Que representa una fila: un juego, o una carpeta/archivo pesado del disco.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ItemKind {
+    Game,
+    Folder,
+    File,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedGame {
+    pub name: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub platform: Platform,
+    pub drive: String,
+    pub kind: ItemKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// Milisegundos desde epoch. Solo lo informan Steam y Battle.net.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_played: Option<u64>,
+    /// Imagen local del juego (cache de Steam o logo del paquete de Xbox).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+}
+
+impl DetectedGame {
+    pub fn new(name: impl Into<String>, path: &str, size_bytes: u64, platform: Platform) -> Self {
+        let path = crate::paths::clean(path);
+        Self {
+            name: name.into().trim().to_string(),
+            drive: crate::paths::drive_of(&path),
+            path,
+            size_bytes,
+            platform,
+            kind: ItemKind::Game,
+            app_id: None,
+            last_played: None,
+            cover: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DriveType {
+    Fixed,
+    Removable,
+    Network,
+    /// Windows la presenta como disco fijo pero no hay disco detras (Google Drive y similares).
+    Virtual,
+    Other,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskInfo {
+    pub drive: String,
+    pub label: String,
+    pub total_bytes: u64,
+    pub used_bytes: u64,
+    pub free_bytes: u64,
+    pub drive_type: DriveType,
+    /// Disco fisico al que pertenece: dos letras del mismo disco no se recorren a la vez.
+    #[serde(skip)]
+    pub physical_disk: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Info,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanProgress {
+    pub phase: String,
+    /// Avance real entre 0 y 1.
+    pub fraction: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub level: Level,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScanError {
+    pub source: String,
+    pub message: String,
+}
+
+/// Lo que manda el frontend al iniciar un escaneo.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScanOptions {
+    pub platform_toggles: HashMap<Platform, bool>,
+    pub scan_paths: Vec<String>,
+    pub include_heavy_folders: bool,
+    pub heavy_min_bytes: u64,
+}
+
+impl Default for ScanOptions {
+    fn default() -> Self {
+        Self {
+            platform_toggles: HashMap::new(),
+            scan_paths: Vec::new(),
+            include_heavy_folders: false,
+            heavy_min_bytes: 1 << 30,
+        }
+    }
+}
+
+impl ScanOptions {
+    /// Una plataforma sin entrada cuenta como activada.
+    pub fn enabled(&self, platform: Platform) -> bool {
+        self.platform_toggles.get(&platform).copied().unwrap_or(true)
+    }
+}
+
+/// Subirlo descarta los `cache.json` de versiones anteriores en vez de leerlos a medias.
+pub const SCAN_RESULTS_VERSION: u32 = 3;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResults {
+    pub version: u32,
+    pub games: Vec<DetectedGame>,
+    /// Vacio salvo que se active el analisis completo en Ajustes.
+    pub heavy_items: Vec<DetectedGame>,
+    pub disks: Vec<DiskInfo>,
+    pub scanned_at: u64,
+    pub duration_ms: u64,
+    pub errors: Vec<ScanError>,
+    pub cancelled: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UninstallResult {
+    pub ok: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppSettings {
+    pub scan_paths: Vec<String>,
+    pub platform_toggles: HashMap<Platform, bool>,
+    pub include_heavy_folders: bool,
+    pub heavy_min_bytes: u64,
+    pub theme: Theme,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            scan_paths: Vec::new(),
+            platform_toggles: HashMap::new(),
+            include_heavy_folders: false,
+            heavy_min_bytes: 1 << 30,
+            theme: Theme::System,
+        }
+    }
+}

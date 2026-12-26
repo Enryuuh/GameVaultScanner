@@ -1,0 +1,162 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/hanken-grotesk/wght.css';
+
+@theme {
+  --font-sans: 'Hanken Grotesk Variable', 'Segoe UI', system-ui, sans-serif;
+
+  --color-bg: light-dark(#f4f7f5, #161b19);
+  --color-raised: light-dark(#ffffff, #1f2623);
+  --color-sunken: light-dark(#e6ebe8, #27302c);
+  --color-line: light-dark(#d9e0dc, #303a35);
+  --color-ink: light-dark(#17231e, #e9efec);
+  --color-soft: light-dark(#54645d, #a3b1ab);
+  --color-accent: light-dark(#12775f, #4fb596);
+  --color-accent-strong: light-dark(#0d6350, #6cc7ab);
+  --color-on-accent: light-dark(#ffffff, #0d1f19);
+  --color-other: light-dark(#9fada6, #66756e);
+  --color-warn: light-dark(#9a4a00, #f0a95c);
+  --color-danger: light-dark(#b3261e, #f28b82);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    overflow: hidden;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  select,
+  label {
+    cursor: default;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 12px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-other);
+    background-clip: content-box;
+    border: 4px solid transparent;
+    border-radius: 8px;
+  }
+}
+
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 2.25rem;
+    padding: 0 0.95rem;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    white-space: nowrap;
+    transition: background-color 120ms, color 120ms;
+  }
+  .btn:disabled {
+    opacity: 0.5;
+  }
+  .btn-primary {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-accent-strong);
+  }
+  .btn-plain {
+    background: var(--color-raised);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+  }
+  .btn-plain:hover:not(:disabled) {
+    background: var(--color-sunken);
+  }
+  .btn-danger {
+    background: var(--color-danger);
+    color: light-dark(#fff, #2b0b08);
+  }
+
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 8px;
+    color: var(--color-soft);
+    transition: background-color 120ms, color 120ms;
+  }
+  .icon-btn:hover {
+    background: var(--color-sunken);
+    color: var(--color-ink);
+  }
+
+  .field {
+    height: 2.25rem;
+    padding: 0 0.75rem;
+    border-radius: 8px;
+    background: var(--color-raised);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+    font-size: 0.9rem;
+  }
+  .field::placeholder {
+    color: var(--color-soft);
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* El panel de busqueda entra una sola vez: es lo unico que aparece sin que nadie lo pida. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+.rise {
+  animation: rise 220ms var(--ease-out);
+}
+
+dialog::backdrop {
+  background: rgb(10 20 16 / 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,144 @@
+import { useState } from 'react'
+import { AlertTriangle } from 'lucide-react'
+import { bytes, plural } from '../lib/format'
+import { useStore } from '../lib/store'
+import type { DetectedGame, DiskInfo } from '../lib/types'
+import Cover from './Cover'
+
+/** Por debajo de esta parte del estante una portada seria una raya: se agrupan. */
+const MIN_SHARE = 0.014
+
+const FALLBACK_LABEL: Record<DiskInfo['driveType'], string> = {
+  fixed: 'Disco local',
+  removable: 'Extraíble',
+  network: 'Unidad de red',
+  virtual: 'Unidad virtual',
+  other: 'Unidad'
+}
+
+export default function Disk({ disk, games }: { disk: DiskInfo; games: DetectedGame[] }) {
+  const gamesBytes = Math.min(games.reduce((sum, g) => sum + g.sizeBytes, 0), disk.usedBytes)
+  const otherBytes = disk.usedBytes - gamesBytes
+  const share = (n: number): number => (n / disk.totalBytes) * 100
+  const nearlyFull = disk.driveType === 'fixed' && disk.freeBytes < disk.totalBytes * 0.1
+
+  return (
+    <section aria-label={`Disco ${disk.drive}`}>
+      <div className="mb-2.5 flex items-baseline gap-2.5">
+        <h2 className="text-xl font-semibold">{disk.drive}</h2>
+        <span className="text-soft">{disk.label || FALLBACK_LABEL[disk.driveType]}</span>
+        <span className={`num ml-auto flex items-center gap-1.5 ${nearlyFull ? 'font-semibold text-warn' : ''}`}>
+          {nearlyFull && <AlertTriangle size={15} aria-hidden="true" />}
+          {nearlyFull ? 'Casi lleno, quedan ' : 'Quedan '}
+          {bytes(disk.freeBytes)} de {bytes(disk.totalBytes)}
+        </span>
+      </div>
+
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-[4px] bg-sunken">
+        {gamesBytes > 0 && <div className="min-w-1 bg-accent" style={{ width: `${share(gamesBytes)}%` }} />}
+        <div className="bg-other" style={{ width: `${share(otherBytes)}%` }} />
+      </div>
+
+      {games.length > 0 && gamesBytes > 0 && (
+        <>
+          {/* El tramo de juegos de la barra, ampliado hasta ocupar todo el estante. */}
+          <div
+            aria-hidden="true"
+            className="h-4 bg-accent/15"
+            style={{ clipPath: `polygon(0 0, ${share(gamesBytes)}% 0, 100% 100%, 0 100%)` }}
+          />
+          <Shelf games={games} />
+        </>
+      )}
+
+      <dl className="num mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-soft">
+        {games.length > 0 && (
+          <Key color="bg-accent" label={plural(games.length, 'juego', 'juegos')} value={bytes(gamesBytes)} />
+        )}
+        <Key color="bg-other" label={games.length > 0 ? 'Otros archivos' : 'Ocupado'} value={bytes(otherBytes)} />
+        <Key color="bg-sunken ring-1 ring-line" label="Libre" value={bytes(disk.freeBytes)} />
+      </dl>
+    </section>
+  )
+}
+
+function Key({ color, label, value }: { color: string; label: string; value: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className={`size-2.5 rounded-[3px] ${color}`} aria-hidden="true" />
+      <dt>{label}</dt>
+      <dd className="font-medium text-ink">{value}</dd>
+    </div>
+  )
+}
+
+/** Las portadas de los juegos del disco, cada una tan ancha como lo que ocupa. */
+function Shelf({ games }: { games: DetectedGame[] }) {
+  const showGame = useStore((s) => s.showGame)
+  const { go, setTab, setFilter } = useStore.getState()
+  const [hover, setHover] = useState<{ name: string; size: number; x: number } | null>(null)
+
+  // Llegan ordenados de mayor a menor.
+  const total = games.reduce((sum, g) => sum + g.sizeBytes, 0)
+  const big = games.filter((g) => g.sizeBytes >= total * MIN_SHARE)
+  const rest = games.slice(big.length)
+  const restBytes = rest.reduce((sum, g) => sum + g.sizeBytes, 0)
+
+  const track = (name: string, size: number) => {
+    const show = (e: { currentTarget: HTMLElement }): void => {
+      const tile = e.currentTarget
+      setHover({ name, size, x: ((tile.offsetLeft + tile.offsetWidth / 2) / tile.parentElement!.offsetWidth) * 100 })
+    }
+    return { onMouseEnter: show, onFocus: show, onMouseLeave: () => setHover(null), onBlur: () => setHover(null) }
+  }
+
+  return (
+    <div className="relative">
+      <div className="relative flex h-28 gap-0.5">
+        {big.map((game) => (
+          <button
+            key={game.path}
+            onClick={() => showGame(game)}
+            aria-label={`${game.name}, ${bytes(game.sizeBytes)}`}
+            className="group relative min-w-3 overflow-hidden rounded-[4px] focus-visible:z-10"
+            style={{ flex: `${game.sizeBytes} 1 0` }}
+            {...track(game.name, game.sizeBytes)}
+          >
+            {game.cover ? (
+              <Cover item={game} className="size-full rounded-none! object-[50%_30%]" />
+            ) : (
+              <span className="flex size-full items-end bg-accent/25 p-2 text-left text-sm leading-tight font-semibold">
+                <span className="line-clamp-3">{game.sizeBytes / total > 0.09 ? game.name : game.name.charAt(0)}</span>
+              </span>
+            )}
+            <span className="absolute inset-0 ring-accent transition-shadow ring-inset group-hover:ring-3" />
+          </button>
+        ))}
+        {rest.length > 0 && (
+          <button
+            onClick={() => {
+              setTab('games')
+              setFilter({ drive: games[0].drive })
+              go('library')
+            }}
+            className="num min-w-16 rounded-[4px] bg-sunken px-2 text-sm leading-tight font-medium text-soft transition-colors hover:text-ink"
+            style={{ flex: `${restBytes} 1 0` }}
+            {...track(`Otros ${plural(rest.length, 'juego', 'juegos')}`, restBytes)}
+          >
+            {rest.length} más
+          </button>
+        )}
+      </div>
+      {hover && (
+        <div
+          role="presentation"
+          className="pointer-events-none absolute bottom-full z-10 mb-1.5 rounded-lg bg-ink px-2.5 py-1 text-sm whitespace-nowrap text-bg"
+          // Se desplaza segun su posicion para no salirse por los lados.
+          style={{ left: `${hover.x}%`, transform: `translateX(-${hover.x}%)` }}
+        >
+          <span className="font-semibold">{hover.name}</span> <span className="num opacity-80">{bytes(hover.size)}</span>
+        </div>
+      )}
+    </div>
+  )
+}

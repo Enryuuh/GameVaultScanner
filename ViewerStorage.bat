@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0dist\win-unpacked\GameVault Scanner.exe"
+start "" "%~dp0dist\GameVault Scanner.exe"

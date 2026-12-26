@@ -1,82 +1,57 @@
 # GameVault Scanner
 
-Aplicación de escritorio (Electron) que escanea todos los discos duros del PC y detecta videojuegos instalados de múltiples plataformas, mostrando su tamaño y ubicación.
+Aplicación de escritorio para Windows que encuentra los videojuegos instalados, con su tamaño, ubicación y tienda.
 
 ## Stack
 
-- **Electron 33** + **electron-vite** (bundler)
-- **React 19** + **TypeScript** (renderer)
-- **Tailwind CSS 4** (estilos)
-- **Zustand** (estado global)
-- **Recharts** (gráficos de disco)
-- **Lucide React** (iconos)
+- **Motor**: Rust + **Tauri 2** (`src-tauri/`). Crates: `rayon`, `winreg`, `windows`, `regex`
+- **Interfaz**: React 19 + TypeScript + Tailwind CSS 4 + Zustand, con Vite (`src/`)
 
-## Estructura del proyecto
+Hasta la v1.3 fue Electron. El código anterior está en el historial de git (tag `v1.3.0`).
+
+## Estructura
 
 ```
+src-tauri/
+├── tauri.conf.json          # Ventana sin marco, CSP, protocolo de imágenes locales
+├── capabilities/            # Permisos de la ventana
+├── examples/escanear.rs     # Escaneo desde la consola, sin ventana
+└── src/
+    ├── lib.rs               # Comandos que llama la interfaz
+    ├── scan.rs              # Orquesta el escaneo, progreso y duplicados
+    ├── scanners/            # Una fuente por archivo; la lista está en mod.rs (SOURCES)
+    ├── walk.rs              # Medición de carpetas en paralelo y análisis completo
+    ├── control.rs           # Pausa y cancelación cooperativas
+    ├── disks.rs             # Unidades, y cuáles son discos de verdad
+    ├── registry.rs          # Registro de Windows y programas instalados
+    ├── uninstall.rs         # Desinstalar y abrir carpetas
+    ├── storage.rs           # Ajustes y último resultado
+    ├── paths.rs             # Normalización y comparación de rutas
+    ├── vdf.rs               # Formato de los archivos de Steam
+    └── types.rs             # Tipos compartidos con la interfaz
 src/
-├── shared/                  # Tipos compartidos entre main y renderer
-│   └── types.ts              # Platform, DetectedGame, DiskInfo, ScanProgress, ScanResults
-├── main/                    # Proceso principal de Electron
-│   ├── index.ts             # Ventana principal, app lifecycle
-│   ├── ipc-handlers.ts      # Handlers IPC (scan, cache, window controls)
-│   ├── scan-control.ts      # Pausa/cancelacion cooperativa (singleton)
-│   ├── types.ts             # Tipos compartidos (DetectedGame, DiskInfo, etc.)
-│   └── scanners/            # Escáneres por plataforma
-│       ├── disk-scanner.ts      # Info de discos (Win32_LogicalDisk; da DriveType)
-│       ├── heavy-scanner.ts     # Carpetas/archivos pesados que no son juegos (opt-in)
-│       ├── custom-path-scanner.ts # Rutas anadidas por el usuario en Settings
-│       ├── steam-scanner.ts     # Steam (libraryfolders.vdf + appmanifest)
-│       ├── epic-scanner.ts      # Epic Games (.item files)
-│       ├── battlenet-scanner.ts # Battle.net (registro Windows)
-│       ├── gog-scanner.ts       # GOG Galaxy (registro Windows)
-│       ├── xbox-scanner.ts      # Xbox/Microsoft Store (WindowsApps)
-│       ├── ubisoft-scanner.ts   # Ubisoft Connect (registro)
-│       ├── ea-scanner.ts        # EA App/Origin (registro)
-│       ├── emulator-scanner.ts  # RetroArch, Dolphin, PCSX2, Cemu, Ryujinx, etc.
-│       └── registry-scanner.ts  # Fallback: registro de Windows (Uninstall keys)
-├── preload/                 # Preload script (API bridge)
-│   └── index.ts
-└── renderer/                # Frontend React
-    └── src/
-        ├── App.tsx              # Layout principal con 2 vistas (Dashboard/Juegos)
-        ├── store/scan-store.ts  # Zustand store (games, disks, scanning state)
-        └── components/
-            ├── dashboard/       # DiskOverview, DiskChart, ScanProgress
-            ├── games/           # GameList, GameCard, GameFilters, PlatformBadge
-            └── layout/          # TitleBar (custom), Sidebar
+├── lib/                     # api.ts (puente con Rust), store.ts, types.ts, format.ts
+├── views/                   # Home, Library, Settings
+└── ui/                      # TopBar, ScanPanel, Disk (estante), Cover, UninstallDialog...
 ```
 
 ## Comandos
 
-- `npm run dev` — Abrir en modo desarrollo (requiere `unset ELECTRON_RUN_AS_NODE` en bash)
-- `npm run build` — Build de producción (electron-vite build)
-- `npm run build:win` — Build + empaquetado Windows (electron-builder)
-
-## Packaging manual (workaround winCodeSign)
-
-electron-builder falla por symlinks de macOS en winCodeSign. Workaround automatizado en `scripts/pack-win.ps1`:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/pack-win.ps1
-```
-
-El script hace, en orden: build (`electron-vite build`) → empaquetado sin firma (`electron-builder --win --dir`) → generación manual del `app.asar` con dependencias de producción (`npm install --omit=dev` + `@electron/asar pack`) → zip del release (`7za`) con el nombre `GameVaultScanner-v<version>-win64.zip` tomado de `package.json`.
+- `npm run dev`: app con recarga en vivo
+- `npm test`: pruebas de Rust
+- `npm run typecheck`: `vite build` no comprueba tipos
+- `npm run build`: solo el `.exe`. No usar `cargo build --release` a secas: ese `.exe` apunta al servidor de desarrollo
+- `powershell -ExecutionPolicy Bypass -File scripts/pack-win.ps1`: `.exe` en `dist/` y `.zip` de release
+- `cargo run --release --example escanear -- --todo` (en `src-tauri`): escaneo en JSON, útil para comparar resultados
 
 ## Notas importantes
 
-- La app usa `frame: false` con TitleBar custom (drag region + botones min/max/close)
-- Cache de escaneo se guarda en `%APPDATA%/gamevault-scanner/cache.json` (24h TTL)
-- Los scanners usan registro de Windows (`reg query`) y lectura directa de archivos de config de cada launcher
-- Los tamanos de carpeta se miden en `utils/fast-size.ts`, que es un hibrido medido:
-  - Carpeta con subcarpetas -> `robocopy /L` (recorredor nativo). Sobre `D:\proyectos`
-    (917.128 archivos): 54 s contra 652 s recorriendo desde Node, o sea 12x
-  - Carpeta hoja (sin subcarpetas) -> `stat` directo. Lanzar un proceso cuesta ~300 ms y
-    en carpetas pequenas sale perdiendo (360 ms robocopy contra 107 ms recorriendola)
-  - `size-calculator.ts` mantiene el recorrido en JS, usado como plan B y para las hojas
-  - Al cancelar hay que matar los robocopy en vuelo (`abortSizeProbes`)
-- `scan:start` recibe `ScanOptions` desde el renderer; el proceso main NO lee `settings.json`
-  por su cuenta
-- `npm run typecheck` es necesario: `electron-vite build` no comprueba tipos
-- El tema visual es oscuro (gaming aesthetic), colores definidos en Tailwind
-- GitHub repo: https://github.com/Enryuuh/GameVaultScanner
+- `src/lib/types.ts` es el espejo manual de `src-tauri/src/types.rs`: se cambian a la vez. Si cambia `ScanResults`, subir `SCAN_RESULTS_VERSION`
+- Los datos van en `%APPDATA%/gamevault-scanner` (`settings.json`, `cache.json`), no en la carpeta por defecto de Tauri, para conservar los ajustes de la v1
+- Medir carpetas: en Windows `read_dir` ya trae el tamaño de cada archivo, así que basta una llamada por carpeta. No añadir un `stat` por archivo
+- Los junctions no se siguen al recorrer, pero sí si son la raíz pedida: los juegos de Xbox figuran en `C:\Program Files\WindowsApps` y suelen estar en otro disco
+- Google Drive se anuncia como disco fijo. `disks.rs` lo detecta para que el análisis completo no recorra la nube
+- Desinstalar: nunca usar la entrada del registro de una carpeta superior, porque ejecutaría el desinstalador de otro programa
+- La interpretación de cada formato va en funciones puras con pruebas: es la única cobertura de las tiendas que no estén instaladas
+- Diseño: sobrio y claro, sin estética "gamer". Textos en español, en minúscula de frase. Colores en `src/index.css` con `light-dark()`
+- GitHub: https://github.com/Enryuuh/GameVaultScanner
