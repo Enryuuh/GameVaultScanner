@@ -44,7 +44,7 @@ export default function UninstallDialog() {
       ref={ref}
       onClose={close}
       aria-labelledby="uninstall-title"
-      className="m-auto w-[26rem] rounded-2xl bg-raised p-6 text-ink shadow-2xl"
+      className="m-auto w-[26rem] floating rounded-2xl p-6 text-ink"
     >
       {game && (
         <>
@@ -54,7 +54,13 @@ export default function UninstallDialog() {
           <p className="mt-2 text-soft">
             Ocupa {bytes(game.sizeBytes)} en el disco {game.drive.charAt(0)}. {uninstallNotice(game)}
           </p>
-          <div className="mt-6 flex justify-end gap-2">
+          {game.workshop && (
+            <p className="mt-2 text-soft">
+              De ellos, {bytes(game.workshop.sizeBytes)} son de Workshop y Steam puede dejarlos en el disco. Si quedan,
+              los verás al analizar tus discos.
+            </p>
+          )}
+          <div className="mt-6 flex justify-end gap-3">
             <button className="btn btn-plain" autoFocus onClick={close}>
               Cancelar
             </button>

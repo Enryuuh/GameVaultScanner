@@ -5,16 +5,26 @@ export type Platform =
 
 export type ItemKind = 'game' | 'folder' | 'file'
 
+export interface Workshop {
+  path: string
+  sizeBytes: number
+}
+
 export interface DetectedGame {
   name: string
   path: string
+  /** Todo lo que ocupa, con el Workshop incluido. */
   sizeBytes: number
   platform: Platform
   drive: string
   kind: ItemKind
   appId?: string
   lastPlayed?: number
+  /** Vertical, para listas. */
   cover?: string
+  /** Panoramica, sin titulo. */
+  hero?: string
+  workshop?: Workshop
 }
 
 export interface DiskInfo {
@@ -55,11 +65,12 @@ export interface ScanError {
 export interface ScanResults {
   games: DetectedGame[]
   heavyItems: DetectedGame[]
+  /** Del ultimo analisis completo, que puede ser anterior a esta busqueda. */
+  heavyScannedAt?: number
   disks: DiskInfo[]
   scannedAt: number
   durationMs: number
   errors: ScanError[]
-  cancelled: boolean
 }
 
 export interface UninstallResult {

@@ -8,8 +8,8 @@ export const PLATFORMS: { id: Platform; label: string; hint?: string }[] = [
   { id: 'ubisoft', label: 'Ubisoft Connect' },
   { id: 'battlenet', label: 'Battle.net' },
   { id: 'gog', label: 'GOG Galaxy' },
-  { id: 'emulator', label: 'Emuladores', hint: 'RetroArch, Dolphin, PCSX2, Cemu y otros, con sus juegos' },
-  { id: 'other', label: 'Fuera de tiendas', hint: 'Riot, Rockstar, Roblox y juegos con instalador propio' }
+  { id: 'emulator', label: 'Emuladores', hint: 'RetroArch, Dolphin, PCSX2 y otros' },
+  { id: 'other', label: 'Fuera de tiendas', hint: 'Riot, Rockstar, Roblox y similares' }
 ]
 
 const SHORT: Record<Platform, string> = {

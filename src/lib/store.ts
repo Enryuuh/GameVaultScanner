@@ -6,7 +6,7 @@ import type {
 } from './types'
 
 export type View = 'home' | 'library' | 'settings'
-export type ScanState = 'idle' | 'running' | 'paused' | 'cancelling'
+export type ScanState = 'idle' | 'running' | 'paused'
 export type SortField = 'name' | 'platform' | 'path' | 'lastPlayed' | 'size'
 export type LibraryTab = 'games' | 'heavy'
 
@@ -37,6 +37,7 @@ interface State {
   heavyItems: DetectedGame[]
   errors: ScanError[]
   scannedAt: number | null
+  heavyScannedAt: number | null
   settings: AppSettings
   notice: Notice | null
 
@@ -52,6 +53,8 @@ interface State {
   dismiss: () => void
   update: (patch: Partial<AppSettings>) => void
   startScan: () => Promise<void>
+  /** Busca y ademas analiza los discos enteros, solo esta vez. */
+  analyze: () => Promise<void>
   togglePause: () => void
   cancel: () => void
   clear: () => Promise<void>
@@ -68,7 +71,8 @@ function fromResults(r: ScanResults): Partial<State> {
     heavyItems: r.heavyItems,
     disks: r.disks,
     errors: r.errors,
-    scannedAt: r.scannedAt
+    scannedAt: r.scannedAt,
+    heavyScannedAt: r.heavyScannedAt ?? null
   }
 }
 
@@ -86,6 +90,7 @@ export const useStore = create<State>((set, get) => ({
   heavyItems: [],
   errors: [],
   scannedAt: null,
+  heavyScannedAt: null,
   settings: {
     scanPaths: [],
     platformToggles: {},
@@ -132,24 +137,8 @@ export const useStore = create<State>((set, get) => ({
     api.saveSettings(settings).catch((e) => get().notify(`No se guardaron los ajustes: ${message(e)}`, 'error'))
   },
 
-  startScan: async () => {
-    if (get().scan !== 'idle') return
-    set({ scan: 'running', progress: null, notice: null, startedAt: Date.now() })
-    try {
-      const results = await api.startScan(get().settings, (progress) => set({ progress }))
-      if (results.cancelled) {
-        get().notify('Búsqueda detenida. Se conserva el resultado anterior.')
-      } else {
-        set(fromResults(results))
-        const found = plural(results.games.length, 'juego', 'juegos')
-        get().notify(`${found} en ${duration(results.durationMs)}.`)
-      }
-    } catch (e) {
-      get().notify(`La búsqueda falló: ${message(e)}`, 'error')
-    } finally {
-      set({ scan: 'idle', progress: null })
-    }
-  },
+  startScan: () => run(get().settings.includeHeavyFolders),
+  analyze: () => run(true),
 
   togglePause: () => {
     const { scan, startedAt, pausedAt } = get()
@@ -162,16 +151,12 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
-  cancel: () => {
-    if (get().scan === 'idle' || get().scan === 'cancelling') return
-    set({ scan: 'cancelling' })
-    void api.cancelScan()
-  },
+  cancel: () => void api.cancelScan(),
 
   clear: async () => {
     try {
       await api.clearResults()
-      set({ games: [], heavyItems: [], errors: [], scannedAt: null })
+      set({ games: [], heavyItems: [], errors: [], scannedAt: null, heavyScannedAt: null })
       get().notify('Último resultado borrado.')
     } catch (e) {
       get().notify(`No se pudo borrar: ${message(e)}`, 'error')
@@ -191,6 +176,29 @@ export const useStore = create<State>((set, get) => ({
         : { field, asc: field !== 'size' && field !== 'lastPlayed' }
     }))
 }))
+
+async function run(includeHeavyFolders: boolean): Promise<void> {
+  const { scan, settings, notify } = useStore.getState()
+  if (scan !== 'idle') return
+  useStore.setState({ scan: 'running', progress: null, notice: null, startedAt: Date.now() })
+  try {
+    const results = await api.startScan({ ...settings, includeHeavyFolders }, (progress) => useStore.setState({ progress }))
+    if (results) {
+      useStore.setState(fromResults(results))
+      const found = [plural(results.games.length, 'juego', 'juegos')]
+      if (includeHeavyFolders) {
+        found.push(plural(results.heavyItems.length, 'carpeta o archivo grande', 'carpetas y archivos grandes'))
+      }
+      notify(`${found.join(' y ')} en ${duration(results.durationMs)}.`)
+    } else {
+      notify('Búsqueda detenida. Se conserva el resultado anterior.')
+    }
+  } catch (e) {
+    notify(`La búsqueda falló: ${message(e)}`, 'error')
+  } finally {
+    useStore.setState({ scan: 'idle', progress: null })
+  }
+}
 
 const GB = 1024 ** 3
 

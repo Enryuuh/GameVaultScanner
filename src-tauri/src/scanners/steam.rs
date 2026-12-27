@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use super::{files_with_ext, Ctx};
-use crate::types::{DetectedGame, Platform};
+use crate::types::{DetectedGame, Platform, Workshop};
 use crate::{paths, registry, vdf};
 
 const KNOWN_PATHS: &[&str] = &[r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam", r"D:\Steam", r"E:\Steam"];
 
 pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
     let Some(steam) = steam_dir() else { return Ok(Vec::new()) };
-    let covers = Path::new(&steam).join(r"appcache\librarycache");
+    let images = Path::new(&steam).join(r"appcache\librarycache");
 
     let manifests: Vec<(String, PathBuf)> = libraries(ctx, &steam)
         .into_iter()
@@ -41,7 +41,11 @@ pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
             if game.size_bytes == 0 {
                 game.size_bytes = ctx.size(&game.path);
             }
-            game.cover = game.app_id.as_deref().and_then(|id| find_cover(&covers, id));
+            if let Some(id) = game.app_id.clone() {
+                find_images(&images, &id, &mut game);
+                game.workshop = find_workshop(lib, &id);
+            }
+            game.size_bytes += game.workshop.as_ref().map_or(0, |w| w.size_bytes);
             Some(game)
         })
         .collect())
@@ -111,6 +115,18 @@ fn parse_manifest(content: &str, library: &str) -> Option<DetectedGame> {
     Some(game)
 }
 
+/// Steam anota lo que ocupa el Workshop de cada juego: no hace falta medirlo.
+fn find_workshop(library: &str, app_id: &str) -> Option<Workshop> {
+    let path = format!(r"{library}\steamapps\workshop\content\{app_id}");
+    if !paths::is_dir(&path) {
+        return None;
+    }
+    let bytes = std::fs::read(format!(r"{library}\steamapps\workshop\appworkshop_{app_id}.acf")).ok()?;
+    let root = vdf::parse(&String::from_utf8_lossy(&bytes));
+    let size_bytes = root.get("AppWorkshop")?.text("SizeOnDisk")?.parse().ok().filter(|size| *size > 0)?;
+    Some(Workshop { path, size_bytes })
+}
+
 /// Componentes que Steam instala como si fueran juegos.
 fn is_tool(name: &str) -> bool {
     let n = name.to_lowercase();
@@ -122,18 +138,22 @@ fn is_tool(name: &str) -> bool {
         || ["redistributable", "steamworks", "steam linux runtime", "vcredist"].iter().any(|s| n.contains(s))
 }
 
-/// Steam guarda la caratula en `<appid>\` o, desde 2024, en `<appid>\<hash>\`.
-fn find_cover(cache: &Path, app_id: &str) -> Option<String> {
-    const NAMES: [&str; 3] = ["library_600x900.jpg", "library_capsule.jpg", "header.jpg"];
+/// Steam guarda las imagenes en `<appid>\` o, desde 2024, en `<appid>\<hash>\`.
+fn find_images(cache: &Path, app_id: &str, game: &mut DetectedGame) {
     let dir = cache.join(app_id);
-    let subdirs: Vec<PathBuf> =
-        std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.insert(0, dir);
 
-    NAMES
-        .iter()
-        .flat_map(|name| std::iter::once(&dir).chain(&subdirs).map(move |d| d.join(name)))
-        .find(|p| p.is_file())
-        .map(|p| paths::clean(&p.to_string_lossy()))
+    let first = |names: &[&str]| {
+        names
+            .iter()
+            .flat_map(|name| dirs.iter().map(move |d| d.join(name)))
+            .find(|p| p.is_file())
+            .map(|p| paths::clean(&p.to_string_lossy()))
+    };
+    game.cover = first(&["library_600x900.jpg", "library_capsule.jpg", "library_header.jpg", "header.jpg"]);
+    game.hero = first(&["library_hero.jpg"]);
 }
 
 #[cfg(test)]
@@ -157,6 +177,56 @@ mod tests {
     fn nunca_jugado_no_es_1970() {
         let g = parse_manifest(r#""AppState" { "name" "X" "installdir" "X" "LastPlayed" "0" }"#, "D:").unwrap();
         assert_eq!(g.last_played, None);
+    }
+
+    #[test]
+    fn imagenes_en_las_dos_estructuras() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |rel: &str| {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "").unwrap();
+        };
+        let found = |id: &str| {
+            let mut game = DetectedGame::new("X", r"D:\X", 1, Platform::Steam);
+            find_images(dir.path(), id, &mut game);
+            [game.cover, game.hero].map(|p| p.map(|p| p.rsplit_once('\\').unwrap().1.to_string()))
+        };
+        let some = |name: &str| Some(name.to_string());
+        file("10/library_600x900.jpg");
+        file("10/header.jpg");
+        file("20/a1/library_capsule.jpg");
+        file("20/b2/library_hero.jpg");
+        file("30/c3/library_header.jpg");
+        assert_eq!(found("10"), [some("library_600x900.jpg"), None]);
+        assert_eq!(found("20"), [some("library_capsule.jpg"), some("library_hero.jpg")]);
+        // Sin caratula vertical sirve la apaisada.
+        assert_eq!(found("30"), [some("library_header.jpg"), None]);
+        assert_eq!(found("40"), [None, None]);
+    }
+
+    #[test]
+    fn workshop_solo_si_sigue_en_disco() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().to_string_lossy().into_owned();
+        let workshop = dir.path().join(r"steamapps\workshop");
+        for id in ["10", "20"] {
+            std::fs::create_dir_all(workshop.join("content").join(id)).unwrap();
+        }
+        let write = |id: &str, size: &str| {
+            let text = format!(r#""AppWorkshop" {{ "appid" "{id}" "SizeOnDisk" "{size}" "WorkshopItemsInstalled" {{ "1" {{ "size" "5" }} }} }}"#);
+            std::fs::write(workshop.join(format!("appworkshop_{id}.acf")), text).unwrap();
+        };
+        write("10", "167317121253");
+        write("20", "0");
+        write("30", "999");
+
+        let found = find_workshop(&library, "10").unwrap();
+        assert_eq!(found.size_bytes, 167_317_121_253);
+        assert!(found.path.ends_with(r"\steamapps\workshop\content\10"));
+        assert_eq!(find_workshop(&library, "20"), None, "sin contenido");
+        assert_eq!(find_workshop(&library, "30"), None, "la carpeta ya no existe");
+        assert_eq!(find_workshop(&library, "40"), None);
     }
 
     #[test]

@@ -16,13 +16,12 @@ export default function ScanPanel() {
   )
 }
 
-const card = 'rise pointer-events-auto rounded-xl bg-raised shadow-[0_8px_30px_rgb(10_30_22/0.16),0_0_0_1px_var(--color-line)]'
+const card = 'rise floating pointer-events-auto rounded-xl'
 
 function Progress() {
   const { scan, progress, startedAt, pausedAt, togglePause, cancel } = useStore()
   const [now, setNow] = useState(Date.now)
   const paused = scan === 'paused'
-  const stopping = scan === 'cancelling'
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 500)
@@ -31,7 +30,7 @@ function Progress() {
 
   const percent = Math.round((progress?.fraction ?? 0) * 100)
   const elapsed = Math.max(0, (paused ? pausedAt : now) - startedAt)
-  const title = stopping ? 'Deteniendo…' : paused ? 'En pausa' : (progress?.phase ?? 'Empezando')
+  const title = paused ? 'En pausa' : (progress?.phase ?? 'Empezando')
 
   return (
     <div className={`${card} p-4`}>
@@ -43,7 +42,7 @@ function Progress() {
         {progress?.detail}
       </p>
       <div
-        className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken"
+        className="mt-2 h-1.5 overflow-hidden rounded-full bg-free"
         role="progressbar"
         aria-label="Progreso de la búsqueda"
         aria-valuenow={percent}
@@ -55,11 +54,11 @@ function Progress() {
       </div>
       <div className="mt-3 flex items-center gap-2">
         <span className="num mr-auto text-sm text-soft">{duration(Math.floor(elapsed / 1000) * 1000)}</span>
-        <button className="btn btn-plain" disabled={stopping} onClick={togglePause}>
+        <button className="btn btn-plain" onClick={togglePause}>
           {paused ? <Play size={14} /> : <Pause size={14} />}
           {paused ? 'Seguir' : 'Pausar'}
         </button>
-        <button className="btn btn-plain" disabled={stopping} onClick={cancel}>
+        <button className="btn btn-plain" onClick={cancel}>
           Detener
         </button>
       </div>

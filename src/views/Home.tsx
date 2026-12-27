@@ -28,7 +28,7 @@ export default function Home() {
     d.driveType === 'fixed' || d.driveType === 'removable' || games.some((g) => g.drive === d.drive))
 
   return (
-    <div className="mx-auto max-w-5xl px-8 pt-10 pb-28">
+    <div className="page">
       {idle ? (
         <>
           <h1 className="text-4xl font-semibold tracking-tight">¿Qué juegos tienes y cuánto ocupan?</h1>
@@ -83,7 +83,7 @@ export default function Home() {
         <section className="mt-16">
           <h2 className="text-xl font-semibold">Más de seis meses sin abrir</h2>
           <p className="mt-0.5 text-soft">
-            Quitarlos liberaría {bytes(suggestions.reduce((sum, g) => sum + g.sizeBytes, 0))}. Solo Steam guarda
+            Quitarlos liberaría {suggestions.some((g) => g.workshop) && 'hasta '}{bytes(suggestions.reduce((sum, g) => sum + g.sizeBytes, 0))}. Solo Steam guarda
             cuándo jugaste.
           </p>
           <ul className="mt-4">

@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { bytes, plural } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { DetectedGame, DiskInfo } from '../lib/types'
-import Cover from './Cover'
+import { api } from '../lib/api'
 
 /** Por debajo de esta parte del estante una portada seria una raya: se agrupan. */
 const MIN_SHARE = 0.014
@@ -34,7 +34,7 @@ export default function Disk({ disk, games }: { disk: DiskInfo; games: DetectedG
         </span>
       </div>
 
-      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-[4px] bg-sunken">
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-[4px] bg-free">
         {gamesBytes > 0 && <div className="min-w-1 bg-accent" style={{ width: `${share(gamesBytes)}%` }} />}
         <div className="bg-other" style={{ width: `${share(otherBytes)}%` }} />
       </div>
@@ -44,7 +44,7 @@ export default function Disk({ disk, games }: { disk: DiskInfo; games: DetectedG
           {/* El tramo de juegos de la barra, ampliado hasta ocupar todo el estante. */}
           <div
             aria-hidden="true"
-            className="h-4 bg-accent/15"
+            className="h-4 bg-accent/20"
             style={{ clipPath: `polygon(0 0, ${share(gamesBytes)}% 0, 100% 100%, 0 100%)` }}
           />
           <Shelf games={games} />
@@ -56,7 +56,7 @@ export default function Disk({ disk, games }: { disk: DiskInfo; games: DetectedG
           <Key color="bg-accent" label={plural(games.length, 'juego', 'juegos')} value={bytes(gamesBytes)} />
         )}
         <Key color="bg-other" label={games.length > 0 ? 'Otros archivos' : 'Ocupado'} value={bytes(otherBytes)} />
-        <Key color="bg-sunken ring-1 ring-line" label="Libre" value={bytes(disk.freeBytes)} />
+        <Key color="bg-free" label="Libre" value={bytes(disk.freeBytes)} />
       </dl>
     </section>
   )
@@ -76,7 +76,15 @@ function Key({ color, label, value }: { color: string; label: string; value: str
 function Shelf({ games }: { games: DetectedGame[] }) {
   const showGame = useStore((s) => s.showGame)
   const { go, setTab, setFilter } = useStore.getState()
+  const shelf = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
   const [hover, setHover] = useState<{ name: string; size: number; x: number } | null>(null)
+
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(shelf.current!)
+    return () => observer.disconnect()
+  }, [])
 
   // Llegan ordenados de mayor a menor.
   const total = games.reduce((sum, g) => sum + g.sizeBytes, 0)
@@ -94,7 +102,7 @@ function Shelf({ games }: { games: DetectedGame[] }) {
 
   return (
     <div className="relative">
-      <div className="relative flex h-28 gap-0.5">
+      <div ref={shelf} className="relative flex h-32 gap-0.5">
         {big.map((game) => (
           <button
             key={game.path}
@@ -104,13 +112,7 @@ function Shelf({ games }: { games: DetectedGame[] }) {
             style={{ flex: `${game.sizeBytes} 1 0` }}
             {...track(game.name, game.sizeBytes)}
           >
-            {game.cover ? (
-              <Cover item={game} className="size-full rounded-none! object-[50%_30%]" />
-            ) : (
-              <span className="flex size-full items-end bg-accent/25 p-2 text-left text-sm leading-tight font-semibold">
-                <span className="line-clamp-3">{game.sizeBytes / total > 0.09 ? game.name : game.name.charAt(0)}</span>
-              </span>
-            )}
+            <Tile game={game} width={(game.sizeBytes / total) * width} />
             <span className="absolute inset-0 ring-accent transition-shadow ring-inset group-hover:ring-3" />
           </button>
         ))}
@@ -121,7 +123,7 @@ function Shelf({ games }: { games: DetectedGame[] }) {
               setFilter({ drive: games[0].drive })
               go('library')
             }}
-            className="num min-w-16 rounded-[4px] bg-sunken px-2 text-sm leading-tight font-medium text-soft transition-colors hover:text-ink"
+            className="num min-w-16 rounded-[4px] bg-fill px-2 text-sm leading-tight font-medium text-soft transition-colors hover:text-ink"
             style={{ flex: `${restBytes} 1 0` }}
             {...track(`Otros ${plural(rest.length, 'juego', 'juegos')}`, restBytes)}
           >
@@ -140,5 +142,43 @@ function Shelf({ games }: { games: DetectedGame[] }) {
         </div>
       )}
     </div>
+  )
+}
+
+const TILE_HEIGHT = 128
+
+/** La imagen que mejor encaja en el hueco. Sin imagen, el nombre: de pie, como en un lomo, si no cabe. */
+function Tile({ game, width }: { game: DetectedGame; width: number }) {
+  const [failed, setFailed] = useState(false)
+  const hero = width > TILE_HEIGHT * 1.1 && game.hero
+  const image = hero || game.cover
+
+  if (image && !failed) {
+    return (
+      <>
+        <img
+          src={api.imageUrl(image)}
+          alt=""
+          decoding="async"
+          draggable={false}
+          onError={() => setFailed(true)}
+          className="size-full bg-fill object-cover object-[50%_30%]"
+        />
+        {hero && (
+          <span className="absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-black/75 to-transparent px-3 pt-8 pb-2 text-left font-semibold text-white">
+            {game.name}
+          </span>
+        )}
+      </>
+    )
+  }
+  return (
+    <span className="flex size-full items-end overflow-hidden bg-accent/20 p-2 text-left text-sm leading-tight font-semibold">
+      {width >= 90 ? (
+        <span className="line-clamp-3">{game.name}</span>
+      ) : (
+        width >= 28 && <span className="max-h-full rotate-180 truncate [writing-mode:vertical-rl]">{game.name}</span>
+      )}
+    </span>
   )
 }

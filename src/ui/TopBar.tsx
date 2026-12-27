@@ -38,7 +38,7 @@ export default function TopBar() {
             key={id}
             onClick={() => go(id)}
             aria-current={view === id ? 'page' : undefined}
-            className="h-9 rounded-lg px-3.5 font-medium text-soft transition-colors hover:text-ink aria-[current]:bg-sunken aria-[current]:text-ink"
+            className="h-9 rounded-lg px-3.5 font-medium text-soft transition-colors hover:text-ink aria-[current]:bg-fill aria-[current]:text-ink"
           >
             {label}
           </button>
@@ -47,15 +47,15 @@ export default function TopBar() {
 
       <div data-tauri-drag-region className="h-full flex-1" />
 
-      <button className="btn btn-primary mr-4" disabled={!idle} onClick={startScan}>
+      <button className="btn btn-plain mr-4" disabled={!idle} onClick={startScan}>
         {!idle ? 'Buscando…' : scanned ? 'Volver a buscar' : 'Buscar juegos'}
       </button>
 
       <div className="flex h-full border-l border-line">
-        <button className={`${windowButton} hover:bg-sunken hover:text-ink`} aria-label="Minimizar" onClick={api.minimize}>
+        <button className={`${windowButton} hover:bg-fill hover:text-ink`} aria-label="Minimizar" onClick={api.minimize}>
           <Minus size={16} />
         </button>
-        <button className={`${windowButton} hover:bg-sunken hover:text-ink`} aria-label="Maximizar o restaurar" onClick={api.toggleMaximize}>
+        <button className={`${windowButton} hover:bg-fill hover:text-ink`} aria-label="Maximizar o restaurar" onClick={api.toggleMaximize}>
           <Square size={12} />
         </button>
         <button className={`${windowButton} hover:bg-[#c42b1c] hover:text-white`} aria-label="Cerrar" onClick={api.close}>

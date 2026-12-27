@@ -6,7 +6,8 @@ import type {
 
 /** Todo lo que la interfaz puede pedirle al motor en Rust. */
 export const api = {
-  startScan(options: ScanOptions, onProgress: (p: ScanProgress) => void): Promise<ScanResults> {
+  /** Devuelve `null` si se detuvo. */
+  startScan(options: ScanOptions, onProgress: (p: ScanProgress) => void): Promise<ScanResults | null> {
     const channel = new Channel<ScanProgress>()
     channel.onmessage = onProgress
     return invoke('start_scan', { options, onProgress: channel })

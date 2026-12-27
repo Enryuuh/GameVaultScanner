@@ -1067,7 +1067,7 @@ dependencies = [
 
 [[package]]
 name = "gamevault-scanner"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "rayon",
  "regex",

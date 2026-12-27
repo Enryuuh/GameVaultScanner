@@ -15,12 +15,12 @@ pub struct ScanControl {
 }
 
 impl ScanControl {
-    pub fn begin(&self) {
-        self.set(RUNNING);
-    }
-
     pub fn cancel(&self) {
-        self.set(CANCELLED);
+        {
+            let _guard = self.lock.lock().unwrap();
+            self.state.store(CANCELLED, Ordering::SeqCst);
+        }
+        self.wake.notify_all();
     }
 
     pub fn pause(&self) {
@@ -62,14 +62,6 @@ impl ScanControl {
             .unwrap();
         !self.cancelled()
     }
-
-    fn set(&self, state: u8) {
-        {
-            let _guard = self.lock.lock().unwrap();
-            self.state.store(state, Ordering::SeqCst);
-        }
-        self.wake.notify_all();
-    }
 }
 
 #[cfg(test)]
@@ -110,7 +102,5 @@ mod tests {
         ctl.cancel();
         ctl.pause();
         assert!(!ctl.proceed());
-        ctl.begin();
-        assert!(ctl.proceed());
     }
 }

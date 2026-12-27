@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { ChevronDown, ChevronUp, FolderOpen, Search, Trash2 } from 'lucide-react'
 import { api } from '../lib/api'
-import { bytes, date, plural, toCSV, toJSON } from '../lib/format'
+import { ago, bytes, date, plural, toCSV, toJSON } from '../lib/format'
 import { platformName, PLATFORMS } from '../lib/platforms'
 import { SIZES, useStore, visibleItems, type LibraryTab, type SortField } from '../lib/store'
 import type { DetectedGame } from '../lib/types'
@@ -10,8 +10,8 @@ import Segmented from '../ui/Segmented'
 import { askUninstall } from '../ui/UninstallDialog'
 
 export default function Library() {
-  const { games, heavyItems, scannedAt, tab, filters, sort, scan, settings } = useStore()
-  const { setTab, setFilter, resetFilters, startScan, update } = useStore.getState()
+  const { games, heavyItems, scannedAt, heavyScannedAt, tab, filters, sort, scan } = useStore()
+  const { setTab, setFilter, resetFilters, startScan, analyze } = useStore.getState()
 
   const source = tab === 'games' ? games : heavyItems
   const items = useMemo(() => visibleItems(source, filters, sort), [source, filters, sort])
@@ -32,9 +32,9 @@ export default function Library() {
   const total = items.reduce((sum, g) => sum + g.sizeBytes, 0)
 
   return (
-    <div className="mx-auto max-w-6xl px-8 pt-8 pb-28">
+    <div className="page">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-2xl font-semibold tracking-tight">Biblioteca</h1>
+        <h1 className="mr-auto text-3xl font-semibold tracking-tight">Biblioteca</h1>
         <Segmented<LibraryTab>
           label="Qué mostrar"
           value={tab}
@@ -48,17 +48,14 @@ export default function Library() {
 
       {tab === 'heavy' && heavyItems.length === 0 ? (
         <Empty
-          title={settings.includeHeavyFolders ? 'Aún no hay carpetas ni archivos grandes' : 'Mira también lo que no son juegos'}
-          text="El análisis completo recorre tus discos y lista las carpetas y archivos que más ocupan. En discos mecánicos puede tardar varios minutos. Queda activado para las próximas búsquedas; se apaga en Ajustes."
+          title={heavyScannedAt ? 'No hay carpetas ni archivos tan grandes' : 'Mira también lo que no son juegos'}
+          text={
+            heavyScannedAt
+              ? 'Puedes bajar el tamaño mínimo en Ajustes y volver a analizar.'
+              : 'El análisis completo recorre tus discos y lista las carpetas y archivos que más ocupan. En discos mecánicos puede tardar varios minutos.'
+          }
         >
-          <button
-            className="btn btn-primary"
-            disabled={scan !== 'idle'}
-            onClick={() => {
-              update({ includeHeavyFolders: true })
-              void startScan()
-            }}
-          >
+          <button className="btn btn-primary" disabled={scan !== 'idle'} onClick={analyze}>
             Analizar mis discos
           </button>
         </Empty>
@@ -105,10 +102,16 @@ export default function Library() {
             <span className="num">
               {/* Una carpeta grande puede contener otra de la lista: sumarlas daria de mas. */}
               {tab === 'games' ? `${plural(items.length, 'juego', 'juegos')}, ${bytes(total)}` : plural(items.length, 'resultado', 'resultados')}
+              {tab === 'heavy' && heavyScannedAt && `, análisis de ${ago(heavyScannedAt)}`}
             </span>
             {filtering && (
               <button className="btn text-accent hover:underline" onClick={resetFilters}>
                 Quitar filtros
+              </button>
+            )}
+            {tab === 'heavy' && (
+              <button className="btn btn-plain" disabled={scan !== 'idle'} onClick={analyze}>
+                Volver a analizar
               </button>
             )}
             <span className="ml-auto text-sm">Exportar</span>
@@ -145,12 +148,20 @@ function Select({ label, value, all, options, onChange }: {
   onChange: (value: string) => void
 }) {
   return (
-    <select className="field" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{all}</option>
-      {options.map((o) => (
-        <option key={o.id} value={o.id}>{o.label}</option>
-      ))}
-    </select>
+    <span className="relative">
+      <select
+        className="field w-full appearance-none pr-9"
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">{all}</option>
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>{o.label}</option>
+        ))}
+      </select>
+      <ChevronDown size={16} className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-soft" aria-hidden="true" />
+    </span>
   )
 }
 
@@ -176,7 +187,7 @@ const COLUMNS: { field: SortField; label: string; className?: string }[] = [
   { field: 'platform', label: 'Tienda', className: 'w-28' },
   { field: 'path', label: 'Ubicación', className: 'w-[30%] max-lg:hidden' },
   { field: 'lastPlayed', label: 'Última vez', className: 'w-32' },
-  { field: 'size', label: 'Tamaño', className: 'w-24' }
+  { field: 'size', label: 'Tamaño', className: 'w-36' }
 ]
 
 function Table({ items, showPlatform }: { items: DetectedGame[]; showPlatform: boolean }) {
@@ -222,14 +233,14 @@ function Table({ items, showPlatform }: { items: DetectedGame[]; showPlatform: b
 
 function Row({ item, showPlatform }: { item: DetectedGame; showPlatform: boolean }) {
   const notify = useStore((s) => s.notify)
-  const cell = 'border-b border-line/60 px-2 py-2 group-hover:bg-sunken/60 transition-colors'
-  const open = (): void => void api.openPath(item.path).catch((e) => notify(String(e), 'error'))
+  const cell = 'border-b border-line/70 px-2 py-2 group-hover:bg-fill/50 transition-colors'
+  const open = (path: string): void => void api.openPath(path).catch((e) => notify(String(e), 'error'))
 
   return (
     <tr className="group">
-      <td className={`${cell} rounded-l-lg`}>
+      <td className={cell}>
         <div className="flex items-center gap-3">
-          <Cover item={item} className="h-12 w-9" />
+          <Cover item={item} className={item.kind === 'game' ? 'h-12 w-9' : 'size-9'} />
           <span className="truncate font-medium" title={item.name}>{item.name}</span>
         </div>
       </td>
@@ -240,9 +251,20 @@ function Row({ item, showPlatform }: { item: DetectedGame; showPlatform: boolean
       {showPlatform && (
         <td className={`${cell} text-sm text-soft`}>{item.lastPlayed ? date(item.lastPlayed) : ''}</td>
       )}
-      <td className={`${cell} num text-right font-semibold`}>{bytes(item.sizeBytes)}</td>
-      <td className={`${cell} rounded-r-lg text-right whitespace-nowrap`}>
-        <button className="icon-btn" title="Abrir carpeta" aria-label={`Abrir la carpeta de ${item.name}`} onClick={open}>
+      <td className={`${cell} num text-right font-semibold`}>
+        {bytes(item.sizeBytes)}
+        {item.workshop && (
+          <button
+            className="block w-full text-right text-xs font-normal text-soft hover:text-ink hover:underline"
+            title="Abrir la carpeta de Workshop"
+            onClick={() => open(item.workshop!.path)}
+          >
+            {bytes(item.workshop.sizeBytes)} de Workshop
+          </button>
+        )}
+      </td>
+      <td className={`${cell} text-right whitespace-nowrap`}>
+        <button className="icon-btn" title="Abrir carpeta" aria-label={`Abrir la carpeta de ${item.name}`} onClick={() => open(item.path)}>
           <FolderOpen size={17} />
         </button>
         {item.kind === 'game' && (

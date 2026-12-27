@@ -27,11 +27,20 @@ pub enum ItemKind {
     File,
 }
 
+/// Contenido de Steam Workshop: Steam lo guarda fuera de la carpeta del juego.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Workshop {
+    pub path: String,
+    pub size_bytes: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectedGame {
     pub name: String,
     pub path: String,
+    /// Todo lo que ocupa, con el Workshop incluido.
     pub size_bytes: u64,
     pub platform: Platform,
     pub drive: String,
@@ -44,6 +53,11 @@ pub struct DetectedGame {
     /// Imagen local del juego (cache de Steam o logo del paquete de Xbox).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<String>,
+    /// Panoramica y sin titulo. Solo Steam.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hero: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workshop: Option<Workshop>,
 }
 
 impl DetectedGame {
@@ -59,6 +73,8 @@ impl DetectedGame {
             app_id: None,
             last_played: None,
             cover: None,
+            hero: None,
+            workshop: None,
         }
     }
 }
@@ -141,20 +157,22 @@ impl ScanOptions {
 }
 
 /// Subirlo descarta los `cache.json` de versiones anteriores en vez de leerlos a medias.
-pub const SCAN_RESULTS_VERSION: u32 = 3;
+pub const SCAN_RESULTS_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanResults {
     pub version: u32,
     pub games: Vec<DetectedGame>,
-    /// Vacio salvo que se active el analisis completo en Ajustes.
+    /// Del ultimo analisis completo, que puede ser anterior a esta busqueda.
     pub heavy_items: Vec<DetectedGame>,
+    /// Cuando se hizo ese analisis. `None` si nunca.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heavy_scanned_at: Option<u64>,
     pub disks: Vec<DiskInfo>,
     pub scanned_at: u64,
     pub duration_ms: u64,
     pub errors: Vec<ScanError>,
-    pub cancelled: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

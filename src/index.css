@@ -4,18 +4,28 @@
 @theme {
   --font-sans: 'Hanken Grotesk Variable', 'Segoe UI', system-ui, sans-serif;
 
-  --color-bg: light-dark(#f4f7f5, #161b19);
-  --color-raised: light-dark(#ffffff, #1f2623);
-  --color-sunken: light-dark(#e6ebe8, #27302c);
-  --color-line: light-dark(#d9e0dc, #303a35);
-  --color-ink: light-dark(#17231e, #e9efec);
-  --color-soft: light-dark(#54645d, #a3b1ab);
+  /* Superficies, de abajo arriba. En oscuro, lo que esta mas cerca es mas claro. */
+  --color-sunken: light-dark(#e3e9e6, #0c0f0e);
+  --color-bg: light-dark(#f5f7f6, #151918);
+  --color-raised: light-dark(#ffffff, #222927);
+  --color-chosen: light-dark(#ffffff, #3a4541);
+  /* Pestana activa, fila senalada, hueco de una portada. */
+  --color-fill: light-dark(#e3e9e6, #2a322f);
+  --color-line: light-dark(#d5ddd9, #36413d);
+
+  --color-ink: light-dark(#17211d, #ebf0ee);
+  --color-soft: light-dark(#53625b, #a9b6b0);
+
   --color-accent: light-dark(#12775f, #4fb596);
   --color-accent-strong: light-dark(#0d6350, #6cc7ab);
   --color-on-accent: light-dark(#ffffff, #0d1f19);
-  --color-other: light-dark(#9fada6, #66756e);
+  /* El resto del disco: ocupado por otras cosas y libre. */
+  --color-other: light-dark(#8d9c95, #7a8a83);
+  --color-free: light-dark(#d3dcd7, #36403c);
+
   --color-warn: light-dark(#9a4a00, #f0a95c);
   --color-danger: light-dark(#b3261e, #f28b82);
+  --color-danger-fill: light-dark(#b3261e, #bf3b34);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -84,9 +94,6 @@
     white-space: nowrap;
     transition: background-color 120ms, color 120ms;
   }
-  .btn:disabled {
-    opacity: 0.5;
-  }
   .btn-primary {
     background: var(--color-accent);
     color: var(--color-on-accent);
@@ -99,11 +106,19 @@
     box-shadow: inset 0 0 0 1px var(--color-line);
   }
   .btn-plain:hover:not(:disabled) {
-    background: var(--color-sunken);
+    background: var(--color-fill);
   }
   .btn-danger {
-    background: var(--color-danger);
-    color: light-dark(#fff, #2b0b08);
+    background: var(--color-danger-fill);
+    color: #fff;
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-danger-fill) 88%, black);
+  }
+  .btn:disabled {
+    background: var(--color-fill);
+    box-shadow: none;
+    color: var(--color-soft);
   }
 
   .icon-btn {
@@ -116,7 +131,7 @@
     transition: background-color 120ms, color 120ms;
   }
   .icon-btn:hover {
-    background: var(--color-sunken);
+    background: var(--color-fill);
     color: var(--color-ink);
   }
 
@@ -130,6 +145,21 @@
   }
   .field::placeholder {
     color: var(--color-soft);
+  }
+
+  /* Mismo margen en todas las secciones: el titulo no salta al cambiar de una a otra. */
+  .page {
+    max-width: 72rem;
+    margin-inline: auto;
+    padding: 2.5rem 2.5rem 7rem;
+  }
+
+  /* Lo que flota sobre la pagina: avisos, progreso y dialogos. */
+  .floating {
+    background: var(--color-raised);
+    box-shadow:
+      0 12px 32px light-dark(rgb(10 30 22 / 0.18), rgb(0 0 0 / 0.55)),
+      0 0 0 1px var(--color-line);
   }
 
   .num {
@@ -149,7 +179,7 @@
 }
 
 dialog::backdrop {
-  background: rgb(10 20 16 / 0.45);
+  background: light-dark(rgb(10 20 16 / 0.4), rgb(0 0 0 / 0.6));
 }
 
 @media (prefers-reduced-motion: reduce) {

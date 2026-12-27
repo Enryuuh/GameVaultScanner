@@ -6,7 +6,7 @@ import type { DetectedGame } from '../lib/types'
 /** Portada local del juego, o su inicial si no hay. */
 export default function Cover({ item, className = '' }: { item: DetectedGame; className?: string }) {
   const [failed, setFailed] = useState(false)
-  const box = `shrink-0 rounded-md bg-sunken ${className}`
+  const box = `shrink-0 rounded-md bg-fill ${className}`
 
   if (item.cover && !failed) {
     return (

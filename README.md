@@ -9,7 +9,8 @@ Encuentra los videojuegos instalados en tu PC y te dice **dónde están**, **cu�
 - **Ideas para liberar espacio**: juegos grandes que llevas más de seis meses sin abrir (según Steam)
 - **Biblioteca** con búsqueda, filtros por tienda, disco y tamaño, y exportación a CSV o JSON
 - **Desinstalar** con el desinstalador oficial de cada juego. La app nunca borra carpetas por su cuenta
-- **Análisis completo** (opcional): también lista las carpetas y archivos que más ocupan, sean o no juegos
+- **Workshop incluido**: el contenido de Steam Workshop cuenta en el tamaño de cada juego, y se ve cuánto es
+- **Análisis completo** (cuando quieras): lista las carpetas y archivos que más ocupan, sean o no juegos. El resultado se conserva hasta que lo repitas
 - **Tema claro y oscuro**, según Windows o a tu elección
 
 ## Descarga

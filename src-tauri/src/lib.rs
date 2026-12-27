@@ -1,5 +1,6 @@
 pub mod control;
 mod disks;
+mod job;
 mod paths;
 mod registry;
 pub mod scan;
@@ -11,8 +12,6 @@ mod vdf;
 mod walk;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use tauri::async_runtime::spawn_blocking;
 use tauri::ipc::Channel;
@@ -20,30 +19,17 @@ use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use control::ScanControl;
+use job::Job;
 use storage::Store;
 use types::*;
 
-#[derive(Default)]
-struct Scan {
-    ctl: Arc<ScanControl>,
-    running: Arc<AtomicBool>,
-}
-
-/// Libera el turno aunque el escaneo termine mal.
-struct Turn(Arc<AtomicBool>);
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
-    }
-}
+type Scan = Job<ScanResults>;
 
 /// Las portadas viven fuera de la app: se autoriza cada archivo concreto, nada mas.
 fn allow_covers(app: &AppHandle, results: &ScanResults) {
     let scope = app.asset_protocol_scope();
-    for cover in results.games.iter().filter_map(|g| g.cover.as_deref()) {
-        let _ = scope.allow_file(Path::new(cover));
+    for image in results.games.iter().flat_map(|g| [&g.cover, &g.hero]).flatten() {
+        let _ = scope.allow_file(Path::new(image));
     }
 }
 
@@ -51,52 +37,55 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
+/// Devuelve `None` si se detuvo.
 #[tauri::command]
 async fn start_scan(
     app: AppHandle,
     scan: State<'_, Scan>,
     options: ScanOptions,
     on_progress: Channel<ScanProgress>,
-) -> Result<ScanResults, String> {
-    if scan.running.swap(true, Ordering::SeqCst) {
-        return Err("Ya hay un escaneo en marcha".into());
-    }
-    let turn = Turn(scan.running.clone());
-    let ctl = scan.ctl.clone();
-    ctl.begin();
-
-    let results = blocking(move || {
-        let _turn = turn;
-        let mut results = scan::run(&options, &ctl, &|p| {
-            let _ = on_progress.send(p);
-        });
-        // Un escaneo cancelado esta a medias: no sustituye al ultimo bueno.
-        if !results.cancelled {
-            if let Err(e) = Store::new().save_results(&results) {
+) -> Result<Option<ScanResults>, String> {
+    let results = scan
+        .run(move |ctl| {
+            let mut results = scan::run(&options, ctl, &|p| {
+                if !ctl.cancelled() {
+                    let _ = on_progress.send(p);
+                }
+            });
+            // Una busqueda detenida esta a medias: no sustituye a la ultima buena.
+            if ctl.cancelled() {
+                return results;
+            }
+            let store = Store::new();
+            if let Some(last) = store.results() {
+                scan::keep_heavy(&mut results, last);
+            }
+            if let Err(e) = store.save_results(&results) {
                 let message = format!("No se pudo guardar el resultado: {e}");
                 results.errors.push(ScanError { source: "Guardado".into(), message });
             }
-        }
-        results
-    })
-    .await?;
-    allow_covers(&app, &results);
+            results
+        })
+        .await?;
+    if let Some(r) = &results {
+        allow_covers(&app, r);
+    }
     Ok(results)
 }
 
 #[tauri::command]
 fn cancel_scan(scan: State<Scan>) {
-    scan.ctl.cancel();
+    scan.cancel();
 }
 
 #[tauri::command]
 fn pause_scan(scan: State<Scan>) {
-    scan.ctl.pause();
+    scan.pause();
 }
 
 #[tauri::command]
 fn resume_scan(scan: State<Scan>) {
-    scan.ctl.resume();
+    scan.resume();
 }
 
 #[tauri::command]

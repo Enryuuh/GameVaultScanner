@@ -1,6 +1,6 @@
 //! Orquesta un escaneo completo.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -71,24 +71,50 @@ pub fn run(options: &ScanOptions, ctl: &ScanControl, report: &(dyn Fn(ScanProgre
     }
     let games = deduplicate(found);
 
-    let mut heavy = Vec::new();
+    let mut heavy = None;
     if options.include_heavy_folders && !ctl.cancelled() {
         match run_heavy(options, &disks, &games, ctl, &send) {
-            Ok(items) => heavy = items,
+            Ok(items) => heavy = Some(items),
             Err(message) => errors.push(ScanError { source: "Análisis completo".into(), message }),
         }
     }
 
+    let scanned_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     ScanResults {
         version: SCAN_RESULTS_VERSION,
         games,
-        heavy_items: heavy,
+        heavy_scanned_at: heavy.is_some().then_some(scanned_at),
+        heavy_items: heavy.unwrap_or_default(),
         disks,
-        scanned_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+        scanned_at,
         duration_ms: started.elapsed().as_millis() as u64,
         errors,
-        cancelled: ctl.cancelled(),
     }
+}
+
+/// Una busqueda sin analisis completo conserva el ultimo que hubo, salvo lo que ahora ya
+/// sale como juego.
+pub fn keep_heavy(results: &mut ScanResults, last: ScanResults) {
+    if results.heavy_scanned_at.is_some() {
+        return;
+    }
+    let games = folders(&results.games);
+    results.heavy_scanned_at = last.heavy_scanned_at;
+    results.heavy_items = last.heavy_items;
+    results.heavy_items.retain(|item| {
+        let key = paths::key(&item.path);
+        !games.iter().any(|g| *g == key || paths::is_inside(&key, g))
+    });
+}
+
+/// Claves de todas las carpetas que pertenecen a algun juego.
+fn folders(games: &[DetectedGame]) -> HashSet<String> {
+    games
+        .iter()
+        .flat_map(|g| [Some(&g.path), g.workshop.as_ref().map(|w| &w.path)])
+        .flatten()
+        .map(|path| paths::key(path))
+        .collect()
 }
 
 fn run_heavy(
@@ -105,7 +131,7 @@ fn run_heavy(
         .map(|d| HeavyRoot { path: format!("{}\\", d.drive), physical_disk: d.physical_disk })
         .collect();
     let used: u64 = fixed.iter().map(|d| d.used_bytes).sum();
-    let known = games.iter().map(|g| paths::key(&g.path)).collect();
+    let known = folders(games);
 
     let progress = HeavyProgress::default();
     let finished = AtomicBool::new(false);
@@ -202,7 +228,8 @@ mod tests {
             ..Default::default()
         };
         let r = run(&options, &ScanControl::default(), &|_| {});
-        assert!(r.games.is_empty() && r.errors.is_empty() && !r.cancelled && !r.disks.is_empty());
+        assert!(r.games.is_empty() && r.errors.is_empty() && !r.disks.is_empty());
+        assert_eq!(r.heavy_scanned_at, None);
     }
 
     #[test]
@@ -222,6 +249,33 @@ mod tests {
         let ctl = ScanControl::default();
         ctl.cancel();
         let options = ScanOptions { include_heavy_folders: true, ..Default::default() };
-        assert!(run(&options, &ctl, &|_| {}).cancelled);
+        assert!(run(&options, &ctl, &|_| {}).heavy_items.is_empty());
+    }
+
+    #[test]
+    fn buscar_sin_analisis_conserva_el_anterior() {
+        let results = |games: &[&str], heavy: &[&str], at: Option<u64>| ScanResults {
+            version: SCAN_RESULTS_VERSION,
+            games: games.iter().map(|p| game("juego", p, Platform::Steam)).collect(),
+            heavy_items: heavy.iter().map(|p| game("carpeta", p, Platform::Other)).collect(),
+            heavy_scanned_at: at,
+            disks: vec![],
+            scanned_at: 9,
+            duration_ms: 1,
+            errors: vec![],
+        };
+        let kept = |r: &ScanResults| r.heavy_items.iter().map(|i| i.path.clone()).collect::<Vec<_>>();
+        let last = || results(&[], &[r"D:\Videos", r"D:\Nuevo\datos", r"D:\Taller\10"], Some(5));
+
+        // Lo que ahora pertenece a un juego, tambien por su Workshop, sale de la lista.
+        let mut normal = results(&[r"D:\Nuevo"], &[], None);
+        normal.games[0].workshop = Some(Workshop { path: r"D:\Taller\10".into(), size_bytes: 1 });
+        keep_heavy(&mut normal, last());
+        assert_eq!((kept(&normal), normal.heavy_scanned_at), (vec![r"D:\Videos".to_string()], Some(5)));
+
+        // Un analisis nuevo manda, aunque no encuentre nada.
+        let mut full = results(&[], &[], Some(9));
+        keep_heavy(&mut full, last());
+        assert_eq!((kept(&full).len(), full.heavy_scanned_at), (0, Some(9)));
     }
 }

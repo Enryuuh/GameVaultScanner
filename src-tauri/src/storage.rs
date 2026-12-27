@@ -101,11 +101,11 @@ mod tests {
                 version: SCAN_RESULTS_VERSION,
                 games: vec![found(&juego), found(&dir.path().join("Quitado"))],
                 heavy_items: vec![],
+                heavy_scanned_at: None,
                 disks: vec![],
                 scanned_at: 1,
                 duration_ms: 1,
                 errors: vec![],
-                cancelled: false,
             })
             .unwrap();
         assert_eq!(store.results().unwrap().games.len(), 1);
@@ -119,7 +119,7 @@ mod tests {
         let store = Store::at(dir.path().into());
         assert!(store.results().is_none());
         store.clear_results().unwrap();
-        fs::write(dir.path().join("cache.json"), r#"{"version":2,"games":[]}"#).unwrap();
+        fs::write(dir.path().join("cache.json"), r#"{"version":3,"games":[]}"#).unwrap();
         assert!(store.results().is_none());
         fs::write(dir.path().join("cache.json"), "{").unwrap();
         assert!(store.results().is_none());

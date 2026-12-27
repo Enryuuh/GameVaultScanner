@@ -38,20 +38,22 @@ export default function Settings() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-8 pt-8 pb-28">
-      <h1 className="text-2xl font-semibold tracking-tight">Ajustes</h1>
+    <div className="page">
+      <h1 className="text-3xl font-semibold tracking-tight">Ajustes</h1>
       <p className="mt-1 text-soft">Los cambios en la búsqueda se notan la próxima vez que busques.</p>
 
-      <Group title="Dónde buscar">
-        {PLATFORMS.map(({ id, label, hint }) => (
-          <Line key={id} title={label} text={hint}>
-            <Switch
-              label={label}
-              checked={settings.platformToggles[id] ?? true}
-              onChange={(on) => update({ platformToggles: { ...settings.platformToggles, [id]: on } })}
-            />
-          </Line>
-        ))}
+      <Group title="Dónde buscar" text="Apaga las tiendas que no uses.">
+        <div className="grid gap-x-10 lg:grid-cols-2">
+          {PLATFORMS.map(({ id, label, hint }) => (
+            <Line key={id} title={label} text={hint}>
+              <Switch
+                label={label}
+                checked={settings.platformToggles[id] ?? true}
+                onChange={(on) => update({ platformToggles: { ...settings.platformToggles, [id]: on } })}
+              />
+            </Line>
+          ))}
+        </div>
       </Group>
 
       <Group title="Carpetas propias" text="Cada subcarpeta cuenta como un juego. Útil para juegos portables o sin instalador.">
@@ -75,27 +77,28 @@ export default function Settings() {
         </div>
       </Group>
 
-      <Group title="Análisis completo" text="Además de juegos, lista las carpetas y archivos que más ocupan.">
+      <Group
+        title="Análisis completo"
+        text="Lista las carpetas y archivos que más ocupan, sean o no juegos. Hazlo cuando quieras desde Biblioteca."
+      >
         <Line
-          title="Analizar los discos enteros"
+          title="Hacerlo en cada búsqueda"
           text="Tarda más, sobre todo en discos mecánicos. No recorre unidades de red, extraíbles ni en la nube."
         >
           <Switch
-            label="Analizar los discos enteros"
+            label="Hacerlo en cada búsqueda"
             checked={settings.includeHeavyFolders}
             onChange={(includeHeavyFolders) => update({ includeHeavyFolders })}
           />
         </Line>
-        {settings.includeHeavyFolders && (
-          <Line title="Mostrar a partir de">
-            <Segmented
-              label="Tamaño mínimo"
-              value={settings.heavyMinBytes}
-              options={THRESHOLDS}
-              onChange={(heavyMinBytes) => update({ heavyMinBytes })}
-            />
-          </Line>
-        )}
+        <Line title="Mostrar a partir de">
+          <Segmented
+            label="Tamaño mínimo"
+            value={settings.heavyMinBytes}
+            options={THRESHOLDS}
+            onChange={(heavyMinBytes) => update({ heavyMinBytes })}
+          />
+        </Line>
       </Group>
 
       <Group title="Aplicación">
@@ -120,10 +123,12 @@ export default function Settings() {
 
 function Group({ title, text, children }: { title: string; text?: string; children: ReactNode }) {
   return (
-    <section className="mt-10">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {text && <p className="text-soft">{text}</p>}
-      <div className="mt-3">{children}</div>
+    <section className="mt-12 grid grid-cols-[15rem_1fr] gap-x-12">
+      <div className="pt-3">
+        <h2 className="text-lg leading-snug font-semibold">{title}</h2>
+        {text && <p className="mt-1 text-sm text-soft">{text}</p>}
+      </div>
+      <div>{children}</div>
     </section>
   )
 }
@@ -149,7 +154,7 @@ function Switch({ label, checked, onChange }: { label: string; checked: boolean;
       onClick={() => onChange(!checked)}
       className="group relative h-6 w-11 shrink-0 rounded-full bg-other transition-colors aria-checked:bg-accent"
     >
-      <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform duration-150 group-aria-checked:translate-x-5" />
+      <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-[translate,background-color] duration-150 group-aria-checked:translate-x-5 group-aria-checked:bg-on-accent" />
     </button>
   )
 }
