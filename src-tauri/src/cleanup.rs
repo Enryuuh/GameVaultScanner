@@ -1,15 +1,18 @@
-//! Lo que ocupa espacio sin ser un juego instalado: restos en las bibliotecas de Steam y
-//! caches que se rehacen solas. Aqui solo se informa: la app nunca borra carpetas.
+//! Lo que ocupa espacio sin ser un juego instalado: restos en las bibliotecas de Steam,
+//! caches que se rehacen solas y la papelera. Aqui solo se informa: la app nunca borra nada.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 
 use rayon::prelude::*;
+use windows::core::HSTRING;
+use windows::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
 
 use crate::control::ScanControl;
-use crate::paths;
+use crate::{disks, paths};
 use crate::scanners::{env_dir, steam, Ctx};
-use crate::types::{CleanupItem, CleanupKind, DetectedGame};
+use crate::types::{CleanupItem, CleanupKind, DetectedGame, DriveType};
+use crate::uninstall::RECYCLE_BIN;
 
 /// Por debajo no compensa el rato de mirarlo.
 const MIN_BYTES: u64 = 200 << 20;
@@ -17,6 +20,7 @@ const MIN_BYTES: u64 = 200 << 20;
 /// Pocos hilos: se mide mientras la app se usa, y no corre prisa.
 const THREADS: usize = 4;
 
+const PACKAGES: &str = "Paquetes ya descargados. Lo instalado no cambia, y se vuelven a bajar si hacen falta.";
 const SHADERS: &str = "Se rehace sola. Los juegos pueden tardar más en cargar la primera vez.";
 
 struct Candidate {
@@ -47,7 +51,36 @@ pub fn find(with_steam: bool, games: &[DetectedGame]) -> Result<Vec<CleanupItem>
     }
     let candidates = without_games(candidates, games);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(THREADS).build().map_err(|e| e.to_string())?;
-    Ok(pool.install(|| measure(&ctx, candidates, MIN_BYTES)))
+    let mut items = pool.install(|| measure(&ctx, candidates, MIN_BYTES));
+    if let Some(bin) = recycle_bin(MIN_BYTES) {
+        let at = items.partition_point(|i| i.size_bytes >= bin.size_bytes);
+        items.insert(at, bin);
+    }
+    Ok(items)
+}
+
+/// Se le pregunta a Windows: `$Recycle.Bin` guarda tambien la de los demas usuarios.
+fn recycle_bin(min_bytes: u64) -> Option<CleanupItem> {
+    // Solo discos de verdad: una unidad de red o en la nube puede tardar mucho en responder.
+    let fixed = disks::list().into_iter().filter(|d| d.drive_type == DriveType::Fixed);
+    let size_bytes: u64 = fixed.map(|d| recycled_bytes(&d.drive)).sum();
+    (size_bytes >= min_bytes).then(|| CleanupItem {
+        kind: CleanupKind::Trash,
+        name: "Papelera de reciclaje".into(),
+        path: RECYCLE_BIN.into(),
+        drive: String::new(),
+        size_bytes,
+        note: "Lo que has borrado. Mírala antes: al vaciarla ya no se puede recuperar.",
+    })
+}
+
+/// Un disco sin papelera cuenta como vacia.
+fn recycled_bytes(drive: &str) -> u64 {
+    let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    match unsafe { SHQueryRecycleBinW(&HSTRING::from(format!("{drive}\\")), &mut info) } {
+        Ok(()) => info.i64Size.max(0) as u64,
+        Err(_) => 0,
+    }
 }
 
 fn measure(ctx: &Ctx, candidates: Vec<Candidate>, min_bytes: u64) -> Vec<CleanupItem> {
@@ -87,7 +120,8 @@ fn caches() -> Vec<Candidate> {
     let local = env_dir("LOCALAPPDATA", "");
     let roaming = env_dir("APPDATA", "");
     let low = env_dir("USERPROFILE", "").join(r"AppData\LocalLow");
-    let known: [(PathBuf, &str, &'static str); 14] = [
+    let nvidia = env_dir("ProgramData", r"C:\ProgramData").join("NVIDIA Corporation");
+    let known: [(PathBuf, &str, &'static str); 20] = [
         (local.join(r"NVIDIA\DXCache"), "Sombreadores de NVIDIA (DirectX)", SHADERS),
         (low.join(r"NVIDIA\PerDriverVersion\DXCache"), "Sombreadores de NVIDIA (por controlador)", SHADERS),
         (local.join(r"NVIDIA\GLCache"), "Sombreadores de NVIDIA (OpenGL)", SHADERS),
@@ -101,6 +135,25 @@ fn caches() -> Vec<Candidate> {
         (local.join("CrashDumps"), "Informes de fallos", "Los guarda Windows cuando un programa se cierra por un error."),
         (local.join(r"EpicGamesLauncher\Saved\webcache_4430"), "Caché de Epic Games Launcher", "Se rehace sola al abrirlo."),
         (local.join(r"Battle.net\Cache"), "Caché de Battle.net", "Se rehace sola al abrirlo."),
+        (local.join("npm-cache"), "Caché de npm", PACKAGES),
+        // Donde la dejaba npm hasta la version 6. Las posteriores ni la usan ni la quitan.
+        (roaming.join("npm-cache"), "Caché antigua de npm", PACKAGES),
+        (local.join(r"pip\cache"), "Caché de pip (Python)", PACKAGES),
+        (
+            nvidia.join(r"NVIDIA App\UpdateFramework\ota-artifacts"),
+            "Descargas de NVIDIA App",
+            "Instaladores de controladores, también de los que ya tienes puestos. Se vuelven a bajar si hacen falta.",
+        ),
+        (
+            nvidia.join("Downloader"),
+            "Descargas de GeForce Experience",
+            "Instaladores de controladores, también de los que ya tienes puestos. Se vuelven a bajar si hacen falta.",
+        ),
+        (
+            env_dir("SystemDrive", "C:").join(r"\NVIDIA\DisplayDriver"),
+            "Instaladores de NVIDIA descomprimidos",
+            "Los deja el instalador del controlador. Una vez instalado no hacen falta.",
+        ),
         (
             local.join("Temp"),
             "Archivos temporales",
@@ -174,7 +227,24 @@ mod tests {
         let all = caches();
         let keys: HashSet<_> = all.iter().map(|c| paths::key(&c.path)).collect();
         assert_eq!(keys.len(), all.len());
-        // Nunca una carpeta general, como `AppData\Local`: dentro hay datos del usuario.
-        assert!(all.iter().all(|c| !c.note.is_empty() && c.path.matches('\\').count() >= 5), "{keys:?}");
+        assert!(all.iter().all(|c| !c.note.is_empty() && !c.path.contains(r"\\")), "{keys:?}");
+        // Nunca una carpeta general, ni una que la contenga: dentro hay datos del usuario.
+        let profile = env_dir("USERPROFILE", "");
+        let nvidia = env_dir("ProgramData", "").join("NVIDIA Corporation");
+        for general in [profile.join(r"AppData\Local"), profile.join(r"AppData\LocalLow"), profile.join(r"AppData\Roaming"), nvidia] {
+            let general = paths::key(&general.to_string_lossy());
+            assert!(!keys.iter().any(|k| *k == general || paths::is_inside(&general, k)), "{general}");
+        }
+        for path in [r"\npm-cache", r"\pip\cache", r"\nvidia app\updateframework\ota-artifacts", r":\nvidia\displaydriver"] {
+            assert!(keys.iter().any(|k| k.ends_with(path)), "{path}");
+        }
+    }
+
+    #[test]
+    fn la_papelera_sale_solo_si_ocupa() {
+        let bin = recycle_bin(0).unwrap();
+        assert_eq!((bin.kind, bin.path.as_str()), (CleanupKind::Trash, RECYCLE_BIN));
+        assert_eq!(recycle_bin(u64::MAX), None);
+        assert_eq!(recycled_bytes("no es un disco"), 0);
     }
 }

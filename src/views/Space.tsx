@@ -33,7 +33,7 @@ export default function Space() {
   }
 
   const leftovers = cleanup.filter((c) => c.kind === 'leftover')
-  const caches = cleanup.filter((c) => c.kind === 'cache')
+  const caches = cleanup.filter((c) => c.kind !== 'leftover')
   const unused = forgotten(games)
   const twins = copies(games)
   const repeated = games.filter((g) => twins.has(g.path)).sort((a, b) => a.name.localeCompare(b.name, 'es'))
@@ -106,14 +106,15 @@ function Game({ game, text }: { game: DetectedGame; text: string }) {
 
 function Folder({ item, text }: { item: CleanupItem; text: string }) {
   const notify = useStore((s) => s.notify)
+  const trash = item.kind === 'trash'
   return (
-    <Row name={item.name} text={text} title={item.path} size={item.sizeBytes}>
+    <Row name={item.name} text={text} title={trash ? undefined : item.path} size={item.sizeBytes}>
       <button
         className="btn btn-plain w-32"
-        aria-label={`Abrir la carpeta de ${item.name}`}
+        aria-label={trash ? 'Abrir la papelera de reciclaje' : `Abrir la carpeta de ${item.name}`}
         onClick={() => api.openPath(item.path).catch((e) => notify(String(e), 'error'))}
       >
-        Abrir carpeta
+        {trash ? 'Abrir papelera' : 'Abrir carpeta'}
       </button>
     </Row>
   )

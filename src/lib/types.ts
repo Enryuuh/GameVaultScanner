@@ -27,9 +27,9 @@ export interface DetectedGame {
   workshop?: Workshop
 }
 
-/** Algo que ocupa espacio y quiza sobre: restos de un juego desinstalado o una cache. */
+/** Algo que ocupa espacio y quiza sobre: restos de un juego desinstalado, una cache o la papelera. */
 export interface CleanupItem {
-  kind: 'leftover' | 'cache'
+  kind: 'leftover' | 'cache' | 'trash'
   name: string
   path: string
   drive: string

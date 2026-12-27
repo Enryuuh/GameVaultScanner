@@ -163,6 +163,8 @@ pub enum CleanupKind {
     Leftover,
     /// Su programa la vuelve a crear.
     Cache,
+    /// La papelera de reciclaje, sumada en todos los discos.
+    Trash,
 }
 
 /// Algo que ocupa espacio y quiza sobre. Lo decide el usuario: la app solo abre la carpeta.

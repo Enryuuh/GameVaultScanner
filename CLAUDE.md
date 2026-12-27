@@ -26,7 +26,7 @@ src-tauri/
     ├── disks.rs             # Unidades, y cuáles son discos de verdad
     ├── registry.rs          # Registro de Windows, programas instalados y juegos que Windows ha visto abrirse
     ├── icons.rs             # Icono de los juegos sin portada, sacado de su .exe
-    ├── cleanup.rs           # Restos de juegos desinstalados y cachés (solo informa)
+    ├── cleanup.rs           # Restos de juegos desinstalados, cachés y papelera (solo informa)
     ├── uninstall.rs         # Desinstalar y abrir carpetas
     ├── storage.rs           # Ajustes y último resultado
     ├── paths.rs             # Normalización y comparación de rutas

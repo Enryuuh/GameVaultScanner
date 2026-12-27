@@ -106,8 +106,14 @@ fn remove_package(full_name: &str) -> Result<(), String> {
     }
 }
 
+/// La papelera no es una carpeta: es una vista que junta la de cada disco.
+pub const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
+
 /// Abre una carpeta, o la que contiene el archivo dejandolo seleccionado.
 pub fn open_path(path: &str) -> Result<(), String> {
+    if path == RECYCLE_BIN {
+        return shell_open(path, "");
+    }
     let p = Path::new(path);
     if p.is_dir() {
         shell_open(path, "")
