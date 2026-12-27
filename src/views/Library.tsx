@@ -6,6 +6,7 @@ import { platformName, PLATFORMS } from '../lib/platforms'
 import { SIZES, useStore, visibleItems, type LibraryTab, type SortField } from '../lib/store'
 import type { DetectedGame } from '../lib/types'
 import Cover from '../ui/Cover'
+import Empty from '../ui/Empty'
 import Segmented from '../ui/Segmented'
 import { askUninstall } from '../ui/UninstallDialog'
 
@@ -126,16 +127,6 @@ export default function Library() {
           )}
         </>
       )}
-    </div>
-  )
-}
-
-function Empty({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
-  return (
-    <div className="mx-auto max-w-md py-24 text-center">
-      <h2 className="text-xl font-semibold">{title}</h2>
-      <p className="mt-2 mb-6 text-soft">{text}</p>
-      {children}
     </div>
   )
 }

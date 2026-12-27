@@ -190,3 +190,33 @@ dialog::backdrop {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Alto contraste de Windows: quita fondos y sombras, que aqui marcan botones y estados. */
+@media (forced-colors: active) {
+  .btn,
+  .field,
+  .floating,
+  [role='radiogroup'] {
+    border: 1px solid ButtonBorder;
+  }
+  [aria-current='page'],
+  [role='radio'][aria-checked='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  [role='switch'] {
+    forced-color-adjust: none;
+    background: Canvas;
+    box-shadow: inset 0 0 0 1px ButtonText;
+  }
+  [role='switch'] > span {
+    background: ButtonText;
+  }
+  [role='switch'][aria-checked='true'] {
+    background: Highlight;
+  }
+  [role='switch'][aria-checked='true'] > span {
+    background: HighlightText;
+  }
+}

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
-use super::{env_dir, Ctx};
+use super::{env_dir, subdirs, Ctx};
 use crate::paths;
 use crate::types::{DetectedGame, DriveType, Platform};
 
@@ -61,12 +61,6 @@ pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
         bases.extend([root.join("Emulators"), root.join("Emuladores"), root.join(r"Games\Emulators"), root]);
     }
     Ok(find(ctx, &bases))
-}
-
-fn subdirs(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
-    // `file_type` de un junction no es `is_dir`, asi que los enlaces quedan fuera.
-    entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect()
 }
 
 fn find(ctx: &Ctx, bases: &[PathBuf]) -> Vec<DetectedGame> {

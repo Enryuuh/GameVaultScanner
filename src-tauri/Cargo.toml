@@ -1,6 +1,6 @@
 [package]
 name = "gamevault-scanner"
-version = "2.1.0"
+version = "2.2.0"
 description = "GameVault Scanner - Escáner de videojuegos instalados en tu PC"
 authors = ["Enryuuh"]
 license = "MIT"

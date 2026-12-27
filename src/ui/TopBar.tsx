@@ -5,6 +5,7 @@ import { useStore, type View } from '../lib/store'
 const TABS: { id: View; label: string }[] = [
   { id: 'home', label: 'Inicio' },
   { id: 'library', label: 'Biblioteca' },
+  { id: 'space', label: 'Liberar espacio' },
   { id: 'settings', label: 'Ajustes' }
 ]
 

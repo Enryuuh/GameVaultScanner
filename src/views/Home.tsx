@@ -1,28 +1,13 @@
 import { AlertTriangle } from 'lucide-react'
-import { ago, bytes, date, plural } from '../lib/format'
-import { useStore } from '../lib/store'
-import type { DetectedGame } from '../lib/types'
-import Cover from '../ui/Cover'
+import { ago, bytes, plural } from '../lib/format'
+import { forgotten, totalBytes, useStore } from '../lib/store'
 import Disk from '../ui/Disk'
-import { askUninstall } from '../ui/UninstallDialog'
-
-const SIX_MONTHS = 182 * 24 * 60 * 60 * 1000
-const MIN_SUGGESTED = 1024 ** 3
-
-/** Juegos grandes sin abrir hace tiempo. Sin fecha no se sugiere: puede ser recien instalado. */
-function forgotten(games: DetectedGame[]): DetectedGame[] {
-  const limit = Date.now() - SIX_MONTHS
-  return games
-    .filter((g) => g.sizeBytes >= MIN_SUGGESTED && g.lastPlayed != null && g.lastPlayed < limit)
-    .slice(0, 5)
-}
 
 export default function Home() {
-  const { games, disks, scannedAt, errors, scan, startScan } = useStore()
-  const total = games.reduce((sum, g) => sum + g.sizeBytes, 0)
+  const { games, cleanup, disks, scannedAt, errors, scan, startScan, go } = useStore()
   const withGames = new Set(games.map((g) => g.drive)).size
   const idle = scannedAt === null
-  const suggestions = forgotten(games)
+  const spare = cleanup && totalBytes(cleanup) + totalBytes(forgotten(games))
   // La nube y la red solo interesan si guardan juegos: su espacio no es el de este PC.
   const shown = disks.filter((d) =>
     d.driveType === 'fixed' || d.driveType === 'removable' || games.some((g) => g.drive === d.drive))
@@ -42,7 +27,7 @@ export default function Home() {
       ) : games.length > 0 ? (
         <>
           <h1 className="num text-4xl font-semibold tracking-tight">
-            {games.length === 1 ? 'Tu juego ocupa' : `Tus ${games.length} juegos ocupan`} {bytes(total)}
+            {games.length === 1 ? 'Tu juego ocupa' : `Tus ${games.length} juegos ocupan`} {bytes(totalBytes(games))}
           </h1>
           <p className="mt-2 text-soft">
             Repartidos en {plural(withGames, 'disco', 'discos')}. Última búsqueda {ago(scannedAt)}.
@@ -55,6 +40,17 @@ export default function Home() {
             Si los tienes en una carpeta aparte, añádela en Ajustes y vuelve a buscar.
           </p>
         </>
+      )}
+
+      {/* La linea esta desde el principio: si apareciera al acabar de medir, empujaria los discos. */}
+      {scannedAt !== null && spare === null && <p className="mt-1 text-soft">Midiendo lo que puedes liberar…</p>}
+      {spare !== null && spare > 0 && (
+        <p className="num mt-1 text-soft">
+          Hay {bytes(spare)} que quizá no necesites.{' '}
+          <button className="font-medium text-accent hover:underline" onClick={() => go('space')}>
+            Ver qué puedes liberar
+          </button>
+        </p>
       )}
 
       {errors.length > 0 && (
@@ -78,31 +74,6 @@ export default function Home() {
           <Disk key={disk.drive} disk={disk} games={games.filter((g) => g.drive === disk.drive)} />
         ))}
       </div>
-
-      {suggestions.length > 0 && (
-        <section className="mt-16">
-          <h2 className="text-xl font-semibold">Más de seis meses sin abrir</h2>
-          <p className="mt-0.5 text-soft">
-            Quitarlos liberaría {suggestions.some((g) => g.workshop) && 'hasta '}{bytes(suggestions.reduce((sum, g) => sum + g.sizeBytes, 0))}. Solo Steam guarda
-            cuándo jugaste.
-          </p>
-          <ul className="mt-4">
-            {suggestions.map((game) => (
-              <li key={game.path} className="flex items-center gap-4 border-t border-line py-3">
-                <Cover item={game} className="h-14 w-10" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{game.name}</p>
-                  <p className="text-sm text-soft">Última vez el {date(game.lastPlayed!)}</p>
-                </div>
-                <span className="num font-semibold">{bytes(game.sizeBytes)}</span>
-                <button className="btn btn-plain" onClick={() => askUninstall(game)}>
-                  Desinstalar
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   )
 }

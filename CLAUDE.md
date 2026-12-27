@@ -25,6 +25,7 @@ src-tauri/
     ├── control.rs           # Pausa y cancelación cooperativas
     ├── disks.rs             # Unidades, y cuáles son discos de verdad
     ├── registry.rs          # Registro de Windows y programas instalados
+    ├── cleanup.rs           # Restos de juegos desinstalados y cachés (solo informa)
     ├── uninstall.rs         # Desinstalar y abrir carpetas
     ├── storage.rs           # Ajustes y último resultado
     ├── paths.rs             # Normalización y comparación de rutas
@@ -32,7 +33,7 @@ src-tauri/
     └── types.rs             # Tipos compartidos con la interfaz
 src/
 ├── lib/                     # api.ts (puente con Rust), store.ts, types.ts, format.ts
-├── views/                   # Home, Library, Settings
+├── views/                   # Home, Library, Space (liberar espacio), Settings
 └── ui/                      # TopBar, ScanPanel, Disk (estante), Cover, UninstallDialog...
 ```
 
@@ -54,6 +55,11 @@ src/
 - Al detener, `job.rs` libera la ventana en el acto. Los hilos que esperan a Windows acaban solos, por eso cada búsqueda lleva su propio `ScanControl`: no reutilizarlo
 - Imágenes de Steam: `cover` es la vertical, para listas, y `hero` la panorámica, para los huecos anchos del estante. Las de Xbox son logos cuadrados
 - Workshop: Steam lo guarda fuera del juego (`steamapps\workshop\content\<appid>`) y anota su tamaño en `appworkshop_<appid>.acf`. Va sumado en `sizeBytes`
+- Tamaño de los juegos de Steam: se mide la carpeta. `SizeOnDisk` del manifiesto no cuenta lo que el juego descarga por su cuenta (Master Duel: 0,4 GB anotados, 12,7 reales)
+- Restos de Steam: carpetas de `common` que ningún manifiesto nombra, herramientas incluidas. Con un solo manifiesto ilegible se omite la biblioteca entera. Pueden tener mods o partidas: el texto nunca debe darlos por basura
+- `find_cleanup` va aparte de la búsqueda y no se guarda: una carpeta Temp descuidada tarda más que todos los juegos juntos
+- Los ajustes se guardan en cola (`saving` en `store.ts`): dos escrituras a la vez corrompían `settings.json`
+- Alto contraste de Windows (`forced-colors`): anula fondos y sombras. Los estados que solo se marquen así necesitan su regla al final de `index.css`
 - Google Drive se anuncia como disco fijo. `disks.rs` lo detecta para que el análisis completo no recorra la nube
 - Desinstalar: nunca usar la entrada del registro de una carpeta superior, porque ejecutaría el desinstalador de otro programa
 - La interpretación de cada formato va en funciones puras con pruebas: es la única cobertura de las tiendas que no estén instaladas

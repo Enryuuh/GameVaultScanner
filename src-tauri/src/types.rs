@@ -156,6 +156,28 @@ impl ScanOptions {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CleanupKind {
+    /// Carpeta de un juego que su tienda ya no da por instalado.
+    Leftover,
+    /// Su programa la vuelve a crear.
+    Cache,
+}
+
+/// Algo que ocupa espacio y quiza sobre. Lo decide el usuario: la app solo abre la carpeta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupItem {
+    pub kind: CleanupKind,
+    pub name: String,
+    pub path: String,
+    pub drive: String,
+    pub size_bytes: u64,
+    /// Que es y que pasa si se borra. Vacio en los restos.
+    pub note: &'static str,
+}
+
 /// Subirlo descarta los `cache.json` de versiones anteriores en vez de leerlos a medias.
 pub const SCAN_RESULTS_VERSION: u32 = 4;
 

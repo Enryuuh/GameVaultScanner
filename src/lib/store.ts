@@ -2,10 +2,10 @@ import { create } from 'zustand'
 import { api } from './api'
 import { duration, plural } from './format'
 import type {
-  AppSettings, DetectedGame, DiskInfo, Platform, ScanError, ScanProgress, ScanResults
+  AppSettings, CleanupItem, DetectedGame, DiskInfo, Platform, ScanError, ScanProgress, ScanResults
 } from './types'
 
-export type View = 'home' | 'library' | 'settings'
+export type View = 'home' | 'library' | 'space' | 'settings'
 export type ScanState = 'idle' | 'running' | 'paused'
 export type SortField = 'name' | 'platform' | 'path' | 'lastPlayed' | 'size'
 export type LibraryTab = 'games' | 'heavy'
@@ -35,6 +35,8 @@ interface State {
   disks: DiskInfo[]
   games: DetectedGame[]
   heavyItems: DetectedGame[]
+  /** `null` hasta que se mide: va aparte de la busqueda. */
+  cleanup: CleanupItem[] | null
   errors: ScanError[]
   scannedAt: number | null
   heavyScannedAt: number | null
@@ -78,6 +80,9 @@ function fromResults(r: ScanResults): Partial<State> {
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
+/** Los ajustes se guardan de uno en uno: dos a la vez dejan el archivo a medias. */
+let saving: Promise<void> = Promise.resolve()
+
 export const useStore = create<State>((set, get) => ({
   view: 'home',
   ready: false,
@@ -88,6 +93,7 @@ export const useStore = create<State>((set, get) => ({
   disks: [],
   games: [],
   heavyItems: [],
+  cleanup: null,
   errors: [],
   scannedAt: null,
   heavyScannedAt: null,
@@ -111,6 +117,7 @@ export const useStore = create<State>((set, get) => ({
       // Lo guardado puede ser de hace dias: el espacio libre se consulta siempre.
       const disks = await api.getDisks()
       if (disks.length > 0) set({ disks })
+      void measureCleanup()
     } catch (e) {
       set({ ready: true })
       get().notify(`No se pudieron cargar tus datos: ${message(e)}`, 'error')
@@ -122,6 +129,8 @@ export const useStore = create<State>((set, get) => ({
     try {
       const [results, disks] = await Promise.all([api.loadResults(), api.getDisks()])
       if (results && get().scan === 'idle') set({ ...fromResults(results), disks })
+      // Quiza vuelve de vaciar una de estas carpetas.
+      if (get().view === 'space') void measureCleanup()
     } catch {
       // Es un repaso en segundo plano: lo que hay en pantalla sigue siendo valido.
     }
@@ -134,7 +143,9 @@ export const useStore = create<State>((set, get) => ({
   update: (patch) => {
     const settings = { ...get().settings, ...patch }
     set({ settings })
-    api.saveSettings(settings).catch((e) => get().notify(`No se guardaron los ajustes: ${message(e)}`, 'error'))
+    saving = saving
+      .then(() => api.saveSettings(get().settings))
+      .catch((e) => get().notify(`No se guardaron los ajustes: ${message(e)}`, 'error'))
   },
 
   startScan: () => run(get().settings.includeHeavyFolders),
@@ -156,7 +167,7 @@ export const useStore = create<State>((set, get) => ({
   clear: async () => {
     try {
       await api.clearResults()
-      set({ games: [], heavyItems: [], errors: [], scannedAt: null, heavyScannedAt: null })
+      set({ games: [], heavyItems: [], cleanup: null, errors: [], scannedAt: null, heavyScannedAt: null })
       get().notify('Último resultado borrado.')
     } catch (e) {
       get().notify(`No se pudo borrar: ${message(e)}`, 'error')
@@ -177,6 +188,31 @@ export const useStore = create<State>((set, get) => ({
     }))
 }))
 
+let measuring = false
+let measureAgain = false
+
+/** Restos y caches. Si se pide a mitad de una medicion, se repite al acabar. */
+async function measureCleanup(): Promise<void> {
+  if (useStore.getState().scannedAt === null) return
+  if (measuring) {
+    measureAgain = true
+    return
+  }
+  measuring = true
+  try {
+    do {
+      measureAgain = false
+      const cleanup = await api.findCleanup()
+      if (useStore.getState().scannedAt !== null) useStore.setState({ cleanup })
+    } while (measureAgain)
+  } catch (e) {
+    useStore.setState((s) => ({ cleanup: s.cleanup ?? [] }))
+    useStore.getState().notify(`No se pudieron medir los restos y las cachés: ${message(e)}`, 'error')
+  } finally {
+    measuring = false
+  }
+}
+
 async function run(includeHeavyFolders: boolean): Promise<void> {
   const { scan, settings, notify } = useStore.getState()
   if (scan !== 'idle') return
@@ -185,6 +221,7 @@ async function run(includeHeavyFolders: boolean): Promise<void> {
     const results = await api.startScan({ ...settings, includeHeavyFolders }, (progress) => useStore.setState({ progress }))
     if (results) {
       useStore.setState(fromResults(results))
+      void measureCleanup()
       const found = [plural(results.games.length, 'juego', 'juegos')]
       if (includeHeavyFolders) {
         found.push(plural(results.heavyItems.length, 'carpeta o archivo grande', 'carpetas y archivos grandes'))
@@ -201,6 +238,15 @@ async function run(includeHeavyFolders: boolean): Promise<void> {
 }
 
 const GB = 1024 ** 3
+const SIX_MONTHS = 182 * 24 * 60 * 60 * 1000
+
+/** Juegos grandes sin abrir hace tiempo. Sin fecha no se sugiere: puede ser recien instalado. */
+export function forgotten(games: DetectedGame[]): DetectedGame[] {
+  const limit = Date.now() - SIX_MONTHS
+  return games.filter((g) => g.sizeBytes >= GB && g.lastPlayed != null && g.lastPlayed < limit)
+}
+
+export const totalBytes = (items: { sizeBytes: number }[]): number => items.reduce((sum, i) => sum + i.sizeBytes, 0)
 
 export const SIZES: { id: string; label: string; min: number; max: number }[] = [
   { id: 'xl', label: 'Más de 50 GB', min: 50 * GB, max: Infinity },

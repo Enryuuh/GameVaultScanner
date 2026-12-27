@@ -85,6 +85,12 @@ pub(crate) fn program_data() -> PathBuf {
     env_dir("PROGRAMDATA", r"C:\ProgramData")
 }
 
+/// Subcarpetas inmediatas. `file_type` de un junction no es `is_dir`: los enlaces quedan fuera.
+pub(crate) fn subdirs(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect()
+}
+
 /// Archivos de una carpeta con cierta extension. `None` si la carpeta no existe.
 pub(crate) fn files_with_ext(dir: &Path, ext: &str) -> Option<Vec<PathBuf>> {
     let entries = std::fs::read_dir(dir).ok()?;

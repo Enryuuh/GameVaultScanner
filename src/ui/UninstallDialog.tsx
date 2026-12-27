@@ -57,7 +57,7 @@ export default function UninstallDialog() {
           {game.workshop && (
             <p className="mt-2 text-soft">
               De ellos, {bytes(game.workshop.sizeBytes)} son de Workshop y Steam puede dejarlos en el disco. Si quedan,
-              los verás al analizar tus discos.
+              los verás en Liberar espacio al volver a buscar.
             </p>
           )}
           <div className="mt-6 flex justify-end gap-3">

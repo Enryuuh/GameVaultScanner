@@ -1,10 +1,14 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
-use super::{files_with_ext, Ctx};
+use super::{files_with_ext, subdirs, Ctx};
 use crate::types::{DetectedGame, Platform, Workshop};
 use crate::{paths, registry, vdf};
+
+/// Carpetas de `common` que crea el propio Steam, sin manifiesto.
+const STEAM_FOLDERS: &[&str] = &["steamworks shared", "steam controller configs"];
 
 const KNOWN_PATHS: &[&str] = &[r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam", r"D:\Steam", r"E:\Steam"];
 
@@ -38,8 +42,10 @@ pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
             if !paths::is_dir(&game.path) {
                 return None;
             }
-            if game.size_bytes == 0 {
-                game.size_bytes = ctx.size(&game.path);
+            // Lo anotado por Steam no cuenta lo que el juego descarga o crea por su cuenta.
+            match ctx.size(&game.path) {
+                0 => {}
+                measured => game.size_bytes = measured,
             }
             if let Some(id) = game.app_id.clone() {
                 find_images(&images, &id, &mut game);
@@ -49,6 +55,52 @@ pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
             Some(game)
         })
         .collect())
+}
+
+/// Nombre y ruta de lo que queda de juegos que Steam ya no da por instalados.
+pub fn leftovers(ctx: &Ctx) -> Vec<(String, String)> {
+    let Some(steam) = steam_dir() else { return Vec::new() };
+    libraries(ctx, &steam).iter().flat_map(|lib| orphans(lib)).collect()
+}
+
+pub fn shader_caches(ctx: &Ctx) -> Vec<String> {
+    let Some(steam) = steam_dir() else { return Vec::new() };
+    libraries(ctx, &steam).iter().map(|lib| format!(r"{lib}\steamapps\shadercache")).collect()
+}
+
+fn orphans(library: &str) -> Vec<(String, String)> {
+    let steamapps = Path::new(library).join("steamapps");
+    let Some(manifests) = files_with_ext(&steamapps, "acf") else { return Vec::new() };
+    let mut dirs: HashSet<String> = STEAM_FOLDERS.iter().map(|s| s.to_string()).collect();
+    let mut ids = HashSet::new();
+    for file in manifests {
+        // Uno ilegible podria ser justo el de una de estas carpetas: ante la duda, ninguna.
+        let owner = std::fs::read(file).ok().and_then(|bytes| owner(&String::from_utf8_lossy(&bytes)));
+        let Some((id, dir)) = owner else { return Vec::new() };
+        ids.insert(id);
+        dirs.insert(dir);
+    }
+
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let clean = |p: &Path| paths::clean(&p.to_string_lossy());
+    let games = subdirs(&steamapps.join("common"))
+        .into_iter()
+        .filter(|p| !dirs.contains(&name(p).to_lowercase()))
+        .map(|p| (name(&p), clean(&p)));
+    let workshop = subdirs(&steamapps.join(r"workshop\content"))
+        .into_iter()
+        .filter(|p| !ids.contains(&name(p)))
+        .map(|p| (format!("Workshop del juego {}", name(&p)), clean(&p)));
+    games.chain(workshop).collect()
+}
+
+/// Identificador y carpeta, en minusculas, de un manifiesto. Vale para juegos y herramientas.
+fn owner(content: &str) -> Option<(String, String)> {
+    let root = vdf::parse(content);
+    let app = root.get("AppState")?;
+    let dir = app.text("installdir")?.to_lowercase().replace('/', "\\");
+    let first = dir.split('\\').find(|s| !s.is_empty())?;
+    Some((app.text("appid")?.to_string(), first.to_string()))
 }
 
 fn steam_dir() -> Option<String> {
@@ -203,6 +255,36 @@ mod tests {
         // Sin caratula vertical sirve la apaisada.
         assert_eq!(found("30"), [some("library_header.jpg"), None]);
         assert_eq!(found("40"), [None, None]);
+    }
+
+    #[test]
+    fn restos_son_las_carpetas_sin_manifiesto() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().to_string_lossy().into_owned();
+        let apps = dir.path().join("steamapps");
+        for folder in ["Doom", "Pack", "Viejo", "Proton 9.0", "Steamworks Shared"] {
+            std::fs::create_dir_all(apps.join("common").join(folder)).unwrap();
+        }
+        for id in ["10", "99"] {
+            std::fs::create_dir_all(apps.join(r"workshop\content").join(id)).unwrap();
+        }
+        let manifest = |id: &str, folder: &str| {
+            let text = format!(r#""AppState" {{ "appid" "{id}" "name" "x" "installdir" "{folder}" }}"#);
+            std::fs::write(apps.join(format!("appmanifest_{id}.acf")), text).unwrap();
+        };
+        // Windows no distingue mayusculas, y `installdir` puede apuntar mas adentro.
+        manifest("10", "DOOM");
+        manifest("20", "Pack/bin");
+        manifest("30", "Proton 9.0");
+
+        let mut names: Vec<_> = orphans(&library).into_iter().map(|(name, _)| name).collect();
+        names.sort();
+        assert_eq!(names, ["Viejo", "Workshop del juego 99"]);
+
+        // Con un manifiesto roto no se sabe de quien es cada carpeta.
+        std::fs::write(apps.join("appmanifest_40.acf"), "").unwrap();
+        assert!(orphans(&library).is_empty());
+        assert!(orphans(r"Z:\no\existe").is_empty());
     }
 
     #[test]

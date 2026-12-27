@@ -1,3 +1,4 @@
+mod cleanup;
 pub mod control;
 mod disks;
 mod job;
@@ -102,6 +103,19 @@ async fn load_results(app: AppHandle) -> Result<Option<ScanResults>, String> {
     Ok(results)
 }
 
+/// Va aparte de la busqueda: una carpeta temporal descuidada tarda mas en medirse que todos
+/// los juegos juntos.
+#[tauri::command]
+async fn find_cleanup() -> Result<Vec<CleanupItem>, String> {
+    blocking(|| {
+        let store = Store::new();
+        let with_steam = store.settings().platform_toggles.get(&Platform::Steam).copied().unwrap_or(true);
+        let games = store.results().map(|r| r.games).unwrap_or_default();
+        cleanup::find(with_steam, &games)
+    })
+    .await?
+}
+
 #[tauri::command]
 async fn clear_results() -> Result<(), String> {
     blocking(|| Store::new().clear_results()).await?.map_err(|e| e.to_string())
@@ -169,8 +183,12 @@ pub fn run() {
         .manage(Scan::default())
         // La ventana nace oculta para no ensenar un fogonazo en blanco.
         .on_page_load(|webview, payload| {
-            if payload.event() == PageLoadEvent::Finished {
-                let _ = webview.window().show();
+            match payload.event() {
+                // Si la pagina se recarga, nadie podria ver ni detener la busqueda anterior.
+                PageLoadEvent::Started => webview.state::<Scan>().cancel(),
+                PageLoadEvent::Finished => {
+                    let _ = webview.window().show();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -180,6 +198,7 @@ pub fn run() {
             resume_scan,
             get_disks,
             load_results,
+            find_cleanup,
             clear_results,
             load_settings,
             save_settings,

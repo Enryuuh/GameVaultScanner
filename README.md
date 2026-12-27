@@ -6,7 +6,7 @@ Encuentra los videojuegos instalados en tu PC y te dice **dónde están**, **cu�
 
 - **Busca en todas partes**: Steam, Epic Games, Xbox / Microsoft Store, EA App, Ubisoft Connect, Battle.net, GOG, emuladores (RetroArch, Dolphin, PCSX2, Cemu, Ryujinx...) y juegos con instalador propio (Riot, Rockstar, Roblox...)
 - **Un estante por disco**: las portadas de tus juegos, cada una tan ancha como lo que ocupa
-- **Ideas para liberar espacio**: juegos grandes que llevas más de seis meses sin abrir (según Steam)
+- **Liberar espacio**: restos de juegos que Steam ya no tiene instalados, cachés y temporales que se acumulan, y juegos grandes que llevas más de seis meses sin abrir. La app los señala y abre la carpeta: borrar lo decides tú
 - **Biblioteca** con búsqueda, filtros por tienda, disco y tamaño, y exportación a CSV o JSON
 - **Desinstalar** con el desinstalador oficial de cada juego. La app nunca borra carpetas por su cuenta
 - **Workshop incluido**: el contenido de Steam Workshop cuenta en el tamaño de cada juego, y se ve cuánto es

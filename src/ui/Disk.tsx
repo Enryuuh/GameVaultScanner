@@ -34,7 +34,7 @@ export default function Disk({ disk, games }: { disk: DiskInfo; games: DetectedG
         </span>
       </div>
 
-      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-[4px] bg-free">
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-[4px] bg-free forced-color-adjust-none">
         {gamesBytes > 0 && <div className="min-w-1 bg-accent" style={{ width: `${share(gamesBytes)}%` }} />}
         <div className="bg-other" style={{ width: `${share(otherBytes)}%` }} />
       </div>
@@ -65,7 +65,7 @@ export default function Disk({ disk, games }: { disk: DiskInfo; games: DetectedG
 function Key({ color, label, value }: { color: string; label: string; value: string }) {
   return (
     <div className="flex items-center gap-2">
-      <span className={`size-2.5 rounded-[3px] ${color}`} aria-hidden="true" />
+      <span className={`size-2.5 rounded-[3px] forced-color-adjust-none ${color}`} aria-hidden="true" />
       <dt>{label}</dt>
       <dd className="font-medium text-ink">{value}</dd>
     </div>

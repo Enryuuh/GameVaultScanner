@@ -1,7 +1,7 @@
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type {
-  AppSettings, DetectedGame, DiskInfo, ScanOptions, ScanProgress, ScanResults, UninstallResult
+  AppSettings, CleanupItem, DetectedGame, DiskInfo, ScanOptions, ScanProgress, ScanResults, UninstallResult
 } from './types'
 
 /** Todo lo que la interfaz puede pedirle al motor en Rust. */
@@ -17,6 +17,7 @@ export const api = {
   resumeScan: () => invoke<void>('resume_scan'),
   getDisks: () => invoke<DiskInfo[]>('get_disks'),
   loadResults: () => invoke<ScanResults | null>('load_results'),
+  findCleanup: () => invoke<CleanupItem[]>('find_cleanup'),
   clearResults: () => invoke<void>('clear_results'),
   loadSettings: () => invoke<AppSettings>('load_settings'),
   saveSettings: (settings: AppSettings) => invoke<void>('save_settings', { settings }),

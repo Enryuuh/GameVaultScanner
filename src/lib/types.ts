@@ -27,6 +27,17 @@ export interface DetectedGame {
   workshop?: Workshop
 }
 
+/** Algo que ocupa espacio y quiza sobre: restos de un juego desinstalado o una cache. */
+export interface CleanupItem {
+  kind: 'leftover' | 'cache'
+  name: string
+  path: string
+  drive: string
+  sizeBytes: number
+  /** Que es y que pasa si se borra. Vacio en los restos. */
+  note: string
+}
+
 export interface DiskInfo {
   drive: string
   label: string

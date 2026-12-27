@@ -5,6 +5,7 @@ import { ago } from '../lib/format'
 import { PLATFORMS } from '../lib/platforms'
 import { useStore } from '../lib/store'
 import type { Theme } from '../lib/types'
+import Group from '../ui/Group'
 import Segmented from '../ui/Segmented'
 
 const THRESHOLDS = [
@@ -118,18 +119,6 @@ export default function Settings() {
         </Line>
       </Group>
     </div>
-  )
-}
-
-function Group({ title, text, children }: { title: string; text?: string; children: ReactNode }) {
-  return (
-    <section className="mt-12 grid grid-cols-[15rem_1fr] gap-x-12">
-      <div className="pt-3">
-        <h2 className="text-lg leading-snug font-semibold">{title}</h2>
-        {text && <p className="mt-1 text-sm text-soft">{text}</p>}
-      </div>
-      <div>{children}</div>
-    </section>
   )
 }
 

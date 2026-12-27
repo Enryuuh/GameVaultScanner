@@ -6,8 +6,9 @@ import UninstallDialog from './ui/UninstallDialog'
 import Home from './views/Home'
 import Library from './views/Library'
 import Settings from './views/Settings'
+import Space from './views/Space'
 
-const VIEWS = { home: Home, library: Library, settings: Settings }
+const VIEWS = { home: Home, library: Library, space: Space, settings: Settings }
 
 export default function App() {
   const view = useStore((s) => s.view)
