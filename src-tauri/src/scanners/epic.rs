@@ -12,6 +12,7 @@ struct Manifest {
     install_size: u64,
     app_name: String,
     main_game_app_name: String,
+    launch_executable: String,
     catalog_item_id: String,
     app_categories: Vec<String>,
 }
@@ -42,7 +43,7 @@ pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
         }
     }
 
-    Ok(group(manifests)
+    Ok(group(manifests, |exe| ctx.icon(exe))
         .into_iter()
         .filter(|g| ctx.ctl.proceed() && paths::is_dir(&g.path))
         .map(|mut g| {
@@ -57,7 +58,7 @@ pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
 
 /// Los complementos tienen su propio manifiesto en la misma carpeta que el juego: Fortnite
 /// trae tres. Se agrupan bajo el juego principal y se suman los tamanos declarados.
-fn group(manifests: Vec<Manifest>) -> Vec<DetectedGame> {
+fn group(manifests: Vec<Manifest>, icon: impl Fn(&str) -> Option<String>) -> Vec<DetectedGame> {
     let mut groups: Vec<(String, Vec<Manifest>)> = Vec::new();
     for m in manifests {
         if m.display_name.is_empty() || m.install_location.is_empty() {
@@ -82,6 +83,10 @@ fn group(manifests: Vec<Manifest>) -> Vec<DetectedGame> {
                 DetectedGame::new(main.display_name.as_str(), &main.install_location, size, Platform::Epic);
             let id = if main.catalog_item_id.is_empty() { &main.app_name } else { &main.catalog_item_id };
             game.app_id = Some(id.clone()).filter(|s| !s.is_empty());
+            // La carpeta de Fortnite no tiene ningun `.exe` a la vista: el manifiesto dice cual es.
+            game.cover = Some(&main.launch_executable)
+                .filter(|exe| !exe.is_empty())
+                .and_then(|exe| icon(&format!(r"{}\{exe}", main.install_location)));
             Some(game)
         })
         .collect()
@@ -99,20 +104,21 @@ mod tests {
     fn los_complementos_se_suman_al_juego() {
         let games = group(vec![
             m(r#"{"DisplayName":"Contenido de LEGO® Fortnite","AppName":"94bc","MainGameAppName":"Fortnite","AppCategories":["hidden"],"InstallLocation":"C:\\Epic\\Fortnite","InstallSize":10}"#),
-            m(r#"{"DisplayName":"Fortnite","AppName":"Fortnite","MainGameAppName":"","AppCategories":["games","applications"],"InstallLocation":"C:/Epic/Fortnite/","InstallSize":42,"bIsApplication":true}"#),
-        ]);
+            m(r#"{"DisplayName":"Fortnite","AppName":"Fortnite","MainGameAppName":"","AppCategories":["games","applications"],"InstallLocation":"C:/Epic/Fortnite/","InstallSize":42,"LaunchExecutable":"Win64/Fortnite.exe"}"#),
+        ], |exe| Some(paths::clean(exe)));
         assert_eq!(games.len(), 1);
+        assert_eq!(games[0].cover.as_deref(), Some(r"C:\Epic\Fortnite\Win64\Fortnite.exe"));
         assert_eq!((games[0].name.as_str(), games[0].size_bytes), ("Fortnite", 52));
     }
 
     #[test]
     fn unreal_engine_no_es_un_juego() {
         let ue = m(r#"{"DisplayName":"Unreal Engine","AppName":"UE_5.4","AppCategories":["public","engines"],"InstallLocation":"D:\\UE_5.4","InstallSize":9}"#);
-        assert!(group(vec![ue]).is_empty());
+        assert!(group(vec![ue], |_| None).is_empty());
     }
 
     #[test]
     fn manifiesto_sin_campos_se_ignora() {
-        assert!(group(vec![m("{}")]).is_empty());
+        assert!(group(vec![m("{}")], |_| None).is_empty());
     }
 }

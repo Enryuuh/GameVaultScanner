@@ -9,6 +9,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::registry::{self, Installed};
+use crate::scanners::minecraft;
 use crate::types::{DetectedGame, Platform, UninstallResult};
 use crate::paths;
 
@@ -45,6 +46,7 @@ pub fn uninstall(game: &DetectedGame) -> UninstallResult {
 fn plan(game: &DetectedGame, installed: &[Installed]) -> Action {
     let id = game.app_id.as_deref().unwrap_or_default();
     match game.platform {
+        Platform::Other if id == minecraft::DATA_ID => Action::OpenFolder,
         Platform::Steam if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => Action::Client {
             url: format!("steam://uninstall/{id}"),
             message: "Se abrió Steam. Confirma allí la desinstalación.",
@@ -66,13 +68,14 @@ fn plan(game: &DetectedGame, installed: &[Installed]) -> Action {
 }
 
 /// La entrada debe apuntar a la carpeta del juego o a una subcarpeta suya. Nunca a una
-/// carpeta superior: ejecutaria el desinstalador de otro programa que la comparte.
+/// carpeta superior: ejecutaria el desinstalador de otro programa que la comparte. En una
+/// subcarpeta solo vale si la dijo el instalador: deducida puede ser de una herramienta.
 fn find_uninstaller(path: &str, installed: &[Installed]) -> Option<(String, String)> {
     let target = paths::key(path);
     let usable = || installed.iter().filter(|i| !i.uninstall.is_empty());
     usable()
         .find(|i| paths::key(&i.location) == target)
-        .or_else(|| usable().find(|i| paths::is_inside(&paths::key(&i.location), &target)))
+        .or_else(|| usable().find(|i| i.declared && paths::is_inside(&paths::key(&i.location), &target)))
         .and_then(|i| split_command(&i.uninstall))
 }
 
@@ -136,7 +139,7 @@ mod tests {
     use super::*;
 
     fn entry(location: &str, uninstall: &str) -> Installed {
-        Installed { location: paths::clean(location), uninstall: uninstall.into(), ..Default::default() }
+        Installed { location: paths::clean(location), uninstall: uninstall.into(), declared: true, ..Default::default() }
     }
 
     fn game(path: &str, platform: Platform, id: Option<&str>) -> DetectedGame {
@@ -164,6 +167,20 @@ mod tests {
         let installed = [entry(r"F:\Epic Games\", "\"F:\\launcher\\un.exe\"")];
         let g = game(r"F:\Epic Games\MiJuego", Platform::Other, None);
         assert_eq!(plan(&g, &installed), Action::OpenFolder);
+    }
+
+    #[test]
+    fn los_mundos_de_minecraft_no_tienen_desinstalador() {
+        let installed = [entry(r"C:\u\.minecraft", "\"C:\\u\\.minecraft\\Uninstall.exe\"")];
+        let g = game(r"C:\u\.minecraft", Platform::Other, Some(minecraft::DATA_ID));
+        assert_eq!(plan(&g, &installed), Action::OpenFolder);
+    }
+
+    #[test]
+    fn una_carpeta_deducida_no_vale_para_un_programa_interior() {
+        let mut inner = entry(r"D:\Juego\herramienta", "\"D:\\otro.exe\"");
+        inner.declared = false;
+        assert_eq!(plan(&game(r"D:\Juego", Platform::Other, None), &[inner]), Action::OpenFolder);
     }
 
     #[test]

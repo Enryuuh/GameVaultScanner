@@ -1,6 +1,7 @@
 mod cleanup;
 pub mod control;
 mod disks;
+mod icons;
 mod job;
 mod paths;
 mod registry;
@@ -48,7 +49,8 @@ async fn start_scan(
 ) -> Result<Option<ScanResults>, String> {
     let results = scan
         .run(move |ctl| {
-            let mut results = scan::run(&options, ctl, &|p| {
+            let store = Store::new();
+            let mut results = scan::run(&options, ctl, &store.icons(), &|p| {
                 if !ctl.cancelled() {
                     let _ = on_progress.send(p);
                 }
@@ -57,7 +59,6 @@ async fn start_scan(
             if ctl.cancelled() {
                 return results;
             }
-            let store = Store::new();
             if let Some(last) = store.results() {
                 scan::keep_heavy(&mut results, last);
             }
@@ -65,6 +66,7 @@ async fn start_scan(
                 let message = format!("No se pudo guardar el resultado: {e}");
                 results.errors.push(ScanError { source: "Guardado".into(), message });
             }
+            icons::keep_only(&results.games, &store.icons());
             results
         })
         .await?;
@@ -122,13 +124,18 @@ async fn clear_results() -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn load_settings() -> Result<AppSettings, String> {
-    blocking(|| Store::new().settings()).await
+async fn load_settings() -> Result<LoadedSettings, String> {
+    blocking(|| Store::new().load_settings()).await
 }
 
 #[tauri::command]
 async fn save_settings(settings: AppSettings) -> Result<(), String> {
     blocking(move || Store::new().save_settings(&settings)).await?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn csv_format() -> Result<CsvFormat, String> {
+    blocking(registry::csv_format).await
 }
 
 #[tauri::command]
@@ -205,7 +212,8 @@ pub fn run() {
             open_path,
             uninstall_game,
             select_folder,
-            export_file
+            export_file,
+            csv_format
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar GameVault Scanner");

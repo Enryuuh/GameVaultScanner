@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
-import { ChevronDown, ChevronUp, FolderOpen, Search, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, FolderOpen, Search, Trash2 } from 'lucide-react'
 import { api } from '../lib/api'
 import { ago, bytes, date, plural, toCSV, toJSON } from '../lib/format'
 import { platformName, PLATFORMS } from '../lib/platforms'
-import { SIZES, useStore, visibleItems, type LibraryTab, type SortField } from '../lib/store'
+import { copies, SIZES, totalBytes, treeRows, useStore, visibleItems, type LibraryTab, type SortField, type TreeRow } from '../lib/store'
 import type { DetectedGame } from '../lib/types'
 import Cover from '../ui/Cover'
 import Empty from '../ui/Empty'
@@ -11,11 +11,18 @@ import Segmented from '../ui/Segmented'
 import { askUninstall } from '../ui/UninstallDialog'
 
 export default function Library() {
-  const { games, heavyItems, scannedAt, heavyScannedAt, tab, filters, sort, scan } = useStore()
+  const { games, heavyItems, scannedAt, heavyScannedAt, tab, filters, sort, expanded, scan } = useStore()
   const { setTab, setFilter, resetFilters, startScan, analyze } = useStore.getState()
 
   const source = tab === 'games' ? games : heavyItems
   const items = useMemo(() => visibleItems(source, filters, sort), [source, filters, sort])
+  // Al filtrar se busca en todas las carpetas, esten abiertas o no: la lista sale plana.
+  const asTree = tab === 'heavy' && !filters.search && !filters.size
+  const rows = useMemo<TreeRow[]>(
+    () => (asTree ? treeRows(items, expanded, sort) : items.map((item) => ({ item, depth: 0, hasChildren: false }))),
+    [asTree, items, expanded, sort]
+  )
+  const twins = useMemo(() => copies(games), [games])
   const drives = useMemo(() => [...new Set(source.map((g) => g.drive))].sort(), [source])
   const platforms = useMemo(() => PLATFORMS.filter((p) => games.some((g) => g.platform === p.id)), [games])
 
@@ -30,7 +37,6 @@ export default function Library() {
   }
 
   const filtering = Object.values(filters).some(Boolean)
-  const total = items.reduce((sum, g) => sum + g.sizeBytes, 0)
 
   return (
     <div className="page">
@@ -68,6 +74,7 @@ export default function Library() {
               <input
                 type="search"
                 className="field w-full pl-9 select-text"
+                title="Ctrl + F"
                 placeholder="Buscar por nombre o carpeta"
                 aria-label="Buscar por nombre o carpeta"
                 value={filters.search}
@@ -102,7 +109,7 @@ export default function Library() {
           <div className="mt-4 mb-2 flex h-9 items-center gap-2 text-soft">
             <span className="num">
               {/* Una carpeta grande puede contener otra de la lista: sumarlas daria de mas. */}
-              {tab === 'games' ? `${plural(items.length, 'juego', 'juegos')}, ${bytes(total)}` : plural(items.length, 'resultado', 'resultados')}
+              {tab === 'games' ? `${plural(items.length, 'juego', 'juegos')}, ${bytes(totalBytes(items))}` : plural(items.length, 'resultado', 'resultados')}
               {tab === 'heavy' && heavyScannedAt && `, análisis de ${ago(heavyScannedAt)}`}
             </span>
             {filtering && (
@@ -123,7 +130,7 @@ export default function Library() {
           {items.length === 0 ? (
             <Empty title="Nada coincide con estos filtros" text="Prueba con otra búsqueda o quita algún filtro." />
           ) : (
-            <Table items={items} showPlatform={tab === 'games'} />
+            <Table rows={rows} tree={asTree} twins={twins} showPlatform={tab === 'games'} />
           )}
         </>
       )}
@@ -160,7 +167,8 @@ function ExportButton({ items, format }: { items: DetectedGame[]; format: 'csv' 
   const notify = useStore((s) => s.notify)
   const save = async (): Promise<void> => {
     try {
-      const path = await api.exportFile(`gamevault.${format}`, format === 'csv' ? toCSV(items) : toJSON(items))
+      const content = format === 'csv' ? toCSV(items, await api.csvFormat()) : toJSON(items)
+      const path = await api.exportFile(`gamevault.${format}`, content)
       if (path) notify(`Guardado en ${path}`)
     } catch (e) {
       notify(String(e), 'error')
@@ -175,13 +183,18 @@ function ExportButton({ items, format }: { items: DetectedGame[]; format: 'csv' 
 
 const COLUMNS: { field: SortField; label: string; className?: string }[] = [
   { field: 'name', label: 'Nombre' },
-  { field: 'platform', label: 'Tienda', className: 'w-28' },
+  { field: 'platform', label: 'Tienda', className: 'w-28 max-[48rem]:hidden' },
   { field: 'path', label: 'Ubicación', className: 'w-[30%] max-lg:hidden' },
-  { field: 'lastPlayed', label: 'Última vez', className: 'w-32' },
+  { field: 'lastPlayed', label: 'Última vez', className: 'w-32 max-[48rem]:hidden' },
   { field: 'size', label: 'Tamaño', className: 'w-36' }
 ]
 
-function Table({ items, showPlatform }: { items: DetectedGame[]; showPlatform: boolean }) {
+function Table({ rows, tree, twins, showPlatform }: {
+  rows: TreeRow[]
+  tree: boolean
+  twins: Map<string, DetectedGame[]>
+  showPlatform: boolean
+}) {
   const { sort, sortBy } = useStore()
   const columns = COLUMNS.filter((c) => showPlatform || (c.field !== 'platform' && c.field !== 'lastPlayed'))
 
@@ -214,33 +227,75 @@ function Table({ items, showPlatform }: { items: DetectedGame[]; showPlatform: b
         </tr>
       </thead>
       <tbody>
-        {items.map((item) => (
-          <Row key={`${item.kind}-${item.path}`} item={item} showPlatform={showPlatform} />
+        {rows.map((row) => (
+          <Row
+            key={`${row.item.kind}-${row.item.path}`}
+            {...row}
+            tree={tree}
+            twins={showPlatform ? twins.get(row.item.path) : undefined}
+            showPlatform={showPlatform}
+          />
         ))}
       </tbody>
     </table>
   )
 }
 
-function Row({ item, showPlatform }: { item: DetectedGame; showPlatform: boolean }) {
+function Row({ item, depth, hasChildren, tree, twins, showPlatform }: TreeRow & {
+  tree: boolean
+  twins?: DetectedGame[]
+  showPlatform: boolean
+}) {
   const notify = useStore((s) => s.notify)
+  const toggleFolder = useStore((s) => s.toggleFolder)
+  const isOpen = useStore((s) => s.expanded.has(item.path))
   const cell = 'border-b border-line/70 px-2 py-2 group-hover:bg-fill/50 transition-colors'
   const open = (path: string): void => void api.openPath(path).catch((e) => notify(String(e), 'error'))
 
+  const label = (
+    <>
+      <Cover item={item} className={item.kind === 'game' ? 'h-12 w-9' : 'size-9'} />
+      <span className="min-w-0">
+        <span className="block truncate font-medium" title={item.name}>{item.name}</span>
+        {twins && (
+          <span className="block truncate text-xs text-soft">
+            También en {twins.map((g) => `${platformName(g.platform)}, disco ${g.drive.charAt(0)}`).join(' y ')}
+          </span>
+        )}
+      </span>
+    </>
+  )
   return (
     <tr className="group">
       <td className={cell}>
-        <div className="flex items-center gap-3">
-          <Cover item={item} className={item.kind === 'game' ? 'h-12 w-9' : 'size-9'} />
-          <span className="truncate font-medium" title={item.name}>{item.name}</span>
-        </div>
+        {hasChildren ? (
+          <button
+            className="flex w-full items-center gap-3 text-left"
+            style={{ paddingLeft: `${depth * 1.5}rem` }}
+            aria-expanded={isOpen}
+            title={item.name}
+            onClick={() => toggleFolder(item.path)}
+          >
+            <ChevronRight
+              size={16}
+              className={`-mr-1 shrink-0 text-soft transition-transform ${isOpen ? 'rotate-90' : ''}`}
+              aria-hidden="true"
+            />
+            {label}
+          </button>
+        ) : (
+          // Sin flecha, pero alineada con las que la tienen.
+          <div className="flex items-center gap-3" style={{ paddingLeft: tree ? `${depth * 1.5 + 1.5}rem` : 0 }}>
+            {label}
+          </div>
+        )}
       </td>
-      {showPlatform && <td className={`${cell} text-soft`}>{platformName(item.platform)}</td>}
+      {showPlatform && <td className={`${cell} text-soft max-[48rem]:hidden`}>{platformName(item.platform)}</td>}
       <td className={`${cell} truncate text-sm text-soft max-lg:hidden`} title={item.path}>
         {item.path}
       </td>
       {showPlatform && (
-        <td className={`${cell} text-sm text-soft`}>{item.lastPlayed ? date(item.lastPlayed) : ''}</td>
+        <td className={`${cell} text-sm text-soft max-[48rem]:hidden`}>{item.lastPlayed ? date(item.lastPlayed) : ''}</td>
       )}
       <td className={`${cell} num text-right font-semibold`}>
         {bytes(item.sizeBytes)}

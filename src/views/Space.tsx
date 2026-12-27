@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import { api } from '../lib/api'
 import { bytes, date } from '../lib/format'
-import { forgotten, totalBytes, useStore } from '../lib/store'
-import type { CleanupItem } from '../lib/types'
+import { platformName } from '../lib/platforms'
+import { copies, forgotten, spareBytes, totalBytes, useStore } from '../lib/store'
+import type { CleanupItem, DetectedGame } from '../lib/types'
 import Cover from '../ui/Cover'
 import Empty from '../ui/Empty'
 import Group from '../ui/Group'
@@ -34,10 +35,12 @@ export default function Space() {
   const leftovers = cleanup.filter((c) => c.kind === 'leftover')
   const caches = cleanup.filter((c) => c.kind === 'cache')
   const unused = forgotten(games)
-  const total = totalBytes(leftovers) + totalBytes(caches) + totalBytes(unused)
+  const twins = copies(games)
+  const repeated = games.filter((g) => twins.has(g.path)).sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  const total = spareBytes(cleanup, games)
 
   if (total === 0) {
-    return <Empty title="No hay nada que liberar" text="No encontramos restos, cachés grandes ni juegos olvidados." />
+    return <Empty title="No hay nada que liberar" text="No encontramos restos, cachés grandes, juegos repetidos ni olvidados." />
   }
 
   return (
@@ -46,6 +49,14 @@ export default function Space() {
       <p className="num mt-1 text-soft">
         Hasta {bytes(total)}. La app no borra carpetas: las abre para que decidas tú.
       </p>
+
+      {repeated.length > 0 && (
+        <Group title="Instalados dos veces" text="El mismo juego en dos tiendas. Quédate con el que uses: las partidas no siempre se comparten.">
+          {repeated.map((game) => (
+            <Game key={game.path} game={game} text={`En ${platformName(game.platform)}, disco ${game.drive.charAt(0)}`} />
+          ))}
+        </Group>
+      )}
 
       {leftovers.length > 0 && (
         <Group
@@ -71,21 +82,25 @@ export default function Space() {
           text={`${bytes(totalBytes(unused))} en juegos de Steam, la única tienda que guarda cuándo jugaste.`}
         >
           {unused.map((game) => (
-            <Row
-              key={game.path}
-              icon={<Cover item={game} className="h-14 w-10" />}
-              name={game.name}
-              text={`Última vez el ${date(game.lastPlayed!)}`}
-              size={game.sizeBytes}
-            >
-              <button className="btn btn-plain w-32" aria-label={`Desinstalar ${game.name}`} onClick={() => askUninstall(game)}>
-                Desinstalar
-              </button>
-            </Row>
+            <Game key={game.path} game={game} text={`Última vez el ${date(game.lastPlayed!)}`} />
           ))}
         </Group>
       )}
     </div>
+  )
+}
+
+function Game({ game, text }: { game: DetectedGame; text: string }) {
+  return (
+    <Row icon={<Cover item={game} className="h-14 w-10" />} name={game.name} text={text} size={game.sizeBytes}>
+      <button
+        className="btn btn-plain w-32"
+        aria-label={`Desinstalar ${game.name} de ${platformName(game.platform)}`}
+        onClick={() => askUninstall(game)}
+      >
+        Desinstalar
+      </button>
+    </Row>
   )
 }
 

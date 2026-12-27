@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use rayon::prelude::*;
 use regex::Regex;
 
-use super::{ea, Ctx};
+use super::{ea, files_with_ext, Ctx};
 use crate::paths;
 use crate::registry::Installed;
 use crate::types::{DetectedGame, Platform};
@@ -27,8 +27,13 @@ pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
         .par_iter()
         .filter(|i| ctx.ctl.proceed() && is_candidate(i) && paths::is_dir(&i.location))
         .filter(|i| has_game_publisher(i) || has_game_engine(Path::new(&i.location)))
-        .map(|i| DetectedGame::new(i.name.as_str(), &i.location, ctx.size(&i.location), Platform::Other))
+        .map(|i| DetectedGame::new(display_name(&i.name), &i.location, ctx.size(&i.location), Platform::Other))
         .collect())
+}
+
+/// Roblox se instala por usuario y mete su nombre en el titulo: "Roblox Player for ana".
+fn display_name(name: &str) -> &str {
+    if name.starts_with("Roblox Player") { "Roblox" } else { name }
 }
 
 fn regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -60,10 +65,19 @@ fn has_game_engine(dir: &Path) -> bool {
         "steam_api64.dll",
         "steam_api.dll",
         r"Engine\Binaries\Win64",
+        r"Engine\Binaries\ThirdParty",
         "data.win",
         "renpy",
+        // RPG Maker, de XP a MZ.
+        "Game.rgssad",
+        "Game.rgss2a",
+        "Game.rgss3a",
+        r"www\js\rpg_core.js",
+        r"js\rmmz_core.js",
     ];
     FILES.iter().any(|f| dir.join(f).exists())
+        // Godot: los datos del juego, junto al ejecutable.
+        || files_with_ext(dir, "pck").is_some_and(|found| !found.is_empty())
 }
 
 #[cfg(test)]
@@ -124,5 +138,15 @@ mod tests {
         assert!(!has_game_engine(dir.path()));
         std::fs::write(dir.path().join("UnityPlayer.dll"), "").unwrap();
         assert!(has_game_engine(dir.path()));
+
+        let godot = tempfile::tempdir().unwrap();
+        std::fs::write(godot.path().join("juego.pck"), "").unwrap();
+        assert!(has_game_engine(godot.path()));
+    }
+
+    #[test]
+    fn el_nombre_del_usuario_no_sale() {
+        assert_eq!(display_name("Roblox Player for ana"), "Roblox");
+        assert_eq!(display_name("League of Legends"), "League of Legends");
     }
 }

@@ -68,6 +68,17 @@ export interface AppSettings extends ScanOptions {
   theme: Theme
 }
 
+export interface LoadedSettings {
+  settings: AppSettings
+  /** Solo si el archivo estaba dañado: de donde salieron estos. */
+  recovered?: 'backup' | 'defaults'
+}
+
+export interface CsvFormat {
+  separator: string
+  decimal: string
+}
+
 export interface ScanError {
   source: string
   message: string

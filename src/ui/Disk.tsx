@@ -146,6 +146,8 @@ function Shelf({ games }: { games: DetectedGame[] }) {
 }
 
 const TILE_HEIGHT = 128
+/** Mas estrecho, un logo entero seria un punto. */
+const MIN_LOGO = 28
 
 /** La imagen que mejor encaja en el hueco. Sin imagen, el nombre: de pie, como en un lomo, si no cabe. */
 function Tile({ game, width }: { game: DetectedGame; width: number }) {
@@ -153,6 +155,23 @@ function Tile({ game, width }: { game: DetectedGame; width: number }) {
   const hero = width > TILE_HEIGHT * 1.1 && game.hero
   const image = hero || game.cover
 
+  // Fuera de Steam son logos cuadrados: enteros y sin estirar, salvo que el hueco sea una franja.
+  const logo = game.platform !== 'steam'
+  if (image && logo && width >= MIN_LOGO && !failed) {
+    return (
+      <span className="flex size-full flex-col items-center justify-center gap-2 overflow-hidden bg-accent/20 p-1">
+        <img
+          src={api.imageUrl(image)}
+          alt=""
+          decoding="async"
+          draggable={false}
+          onError={() => setFailed(true)}
+          className={`max-h-18 min-h-0 max-w-full rounded-md object-contain ${image.endsWith('.ico') ? '' : 'bg-logo'}`}
+        />
+        {width >= 90 && <span className="max-w-full truncate px-1 text-sm font-semibold">{game.name}</span>}
+      </span>
+    )
+  }
   if (image && !failed) {
     return (
       <>
@@ -162,7 +181,7 @@ function Tile({ game, width }: { game: DetectedGame; width: number }) {
           decoding="async"
           draggable={false}
           onError={() => setFailed(true)}
-          className="size-full bg-fill object-cover object-[50%_30%]"
+          className={`size-full object-cover ${logo ? 'bg-logo' : 'bg-fill object-[50%_30%]'}`}
         />
         {hero && (
           <span className="absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-black/75 to-transparent px-3 pt-8 pb-2 text-left font-semibold text-white">

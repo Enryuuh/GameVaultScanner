@@ -178,6 +178,28 @@ pub struct CleanupItem {
     pub note: &'static str,
 }
 
+/// De donde salieron los ajustes cuando el archivo estaba danado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Recovered {
+    Backup,
+    Defaults,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct LoadedSettings {
+    pub settings: AppSettings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovered: Option<Recovered>,
+}
+
+/// Como separa Windows las columnas y los decimales: es lo que espera Excel al abrir un CSV.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CsvFormat {
+    pub separator: String,
+    pub decimal: String,
+}
+
 /// Subirlo descarta los `cache.json` de versiones anteriores en vez de leerlos a medias.
 pub const SCAN_RESULTS_VERSION: u32 = 4;
 

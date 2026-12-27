@@ -11,6 +11,8 @@
   --color-chosen: light-dark(#ffffff, #3a4541);
   /* Pestana activa, fila senalada, hueco de una portada. */
   --color-fill: light-dark(#e3e9e6, #2a322f);
+  /* Bajo los logos de Xbox: los que tienen fondo transparente estan pensados para uno oscuro. */
+  --color-logo: #26302d;
   --color-line: light-dark(#d5ddd9, #36413d);
 
   --color-ink: light-dark(#17211d, #ebf0ee);
@@ -152,6 +154,11 @@
     max-width: 72rem;
     margin-inline: auto;
     padding: 2.5rem 2.5rem 7rem;
+  }
+  @media (max-width: 48rem) {
+    .page {
+      padding: 1.5rem 1.5rem 7rem;
+    }
   }
 
   /* Lo que flota sobre la pagina: avisos, progreso y dialogos. */

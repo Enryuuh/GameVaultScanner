@@ -9,7 +9,9 @@ export default function Cover({ item, className = '' }: { item: DetectedGame; cl
   const box = `shrink-0 rounded-md bg-fill ${className}`
 
   if (item.cover && !failed) {
-    return (
+    // Solo Steam tiene portadas verticales. Lo demas son logos cuadrados, que recortados no se reconocen.
+    const vertical = item.platform === 'steam'
+    const image = (
       <img
         src={api.imageUrl(item.cover)}
         alt=""
@@ -17,9 +19,10 @@ export default function Cover({ item, className = '' }: { item: DetectedGame; cl
         decoding="async"
         draggable={false}
         onError={() => setFailed(true)}
-        className={`${box} object-cover`}
+        className={vertical ? `${box} object-cover` : `aspect-square w-full rounded-md object-contain ${item.cover.endsWith('.ico') ? '' : 'bg-logo'}`}
       />
     )
+    return vertical ? image : <span className={`grid shrink-0 place-items-center ${className}`}>{image}</span>
   }
   return (
     <span className={`${box} grid place-items-center font-semibold text-soft`} aria-hidden="true">

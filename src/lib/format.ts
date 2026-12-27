@@ -1,5 +1,5 @@
 import { platformName } from './platforms'
-import type { DetectedGame } from './types'
+import type { CsvFormat, DetectedGame } from './types'
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
 
@@ -50,7 +50,9 @@ const isoDay = (timestamp: number): string => new Date(timestamp).toLocaleDateSt
 
 const KIND = { game: 'Juego', folder: 'Carpeta', file: 'Archivo' }
 
-export function toCSV(items: DetectedGame[]): string {
+/** Excel solo reparte las columnas si el separador es el de la region de Windows. */
+export function toCSV(items: DetectedGame[], { separator, decimal }: CsvFormat): string {
+  const sep = separator === decimal ? ';' : separator
   const cell = (s: string): string => `"${s.replace(/"/g, '""')}"`
   const rows = items.map((g) =>
     [
@@ -59,12 +61,13 @@ export function toCSV(items: DetectedGame[]): string {
       cell(g.kind === 'game' ? platformName(g.platform) : ''),
       cell(g.drive),
       cell(g.path),
-      (g.sizeBytes / 1024 ** 3).toFixed(2),
+      (g.sizeBytes / 1024 ** 3).toFixed(2).replace('.', decimal),
       cell(g.lastPlayed ? isoDay(g.lastPlayed) : '')
-    ].join(',')
+    ].join(sep)
   )
   // El BOM hace que Excel lea bien las tildes.
-  return '\ufeff' + ['Nombre,Tipo,Plataforma,Disco,Ruta,Tamaño (GB),Última vez', ...rows].join('\r\n')
+  const header = ['Nombre', 'Tipo', 'Plataforma', 'Disco', 'Ruta', 'Tamaño (GB)', 'Última vez'].join(sep)
+  return '\ufeff' + [header, ...rows].join('\r\n')
 }
 
 export function toJSON(items: DetectedGame[]): string {

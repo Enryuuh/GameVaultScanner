@@ -4,14 +4,15 @@ Encuentra los videojuegos instalados en tu PC y te dice **dónde están**, **cu�
 
 ## Qué hace
 
-- **Busca en todas partes**: Steam, Epic Games, Xbox / Microsoft Store, EA App, Ubisoft Connect, Battle.net, GOG, emuladores (RetroArch, Dolphin, PCSX2, Cemu, Ryujinx...) y juegos con instalador propio (Riot, Rockstar, Roblox...)
+- **Busca en todas partes**: Steam, Epic Games, Xbox / Microsoft Store, EA App, Ubisoft Connect, Battle.net, GOG, 28 emuladores (RetroArch, Dolphin, PCSX2, DuckStation, Azahar, Eden...), Minecraft con sus modpacks (CurseForge, Modrinth, Prism...) y juegos con instalador propio o sin él (Riot, Rockstar, Roblox...)
 - **Un estante por disco**: las portadas de tus juegos, cada una tan ancha como lo que ocupa
-- **Liberar espacio**: restos de juegos que Steam ya no tiene instalados, cachés y temporales que se acumulan, y juegos grandes que llevas más de seis meses sin abrir. La app los señala y abre la carpeta: borrar lo decides tú
+- **Liberar espacio**: juegos que tienes instalados en dos tiendas, restos de juegos que Steam ya no tiene instalados, cachés y temporales que se acumulan, y juegos grandes que llevas más de seis meses sin abrir. La app los señala y abre la carpeta: borrar lo decides tú
 - **Biblioteca** con búsqueda, filtros por tienda, disco y tamaño, y exportación a CSV o JSON
 - **Desinstalar** con el desinstalador oficial de cada juego. La app nunca borra carpetas por su cuenta
 - **Workshop incluido**: el contenido de Steam Workshop cuenta en el tamaño de cada juego, y se ve cuánto es
-- **Análisis completo** (cuando quieras): lista las carpetas y archivos que más ocupan, sean o no juegos. El resultado se conserva hasta que lo repitas
+- **Análisis completo** (cuando quieras): un árbol con las carpetas y archivos que más ocupan, sean o no juegos. El resultado se conserva hasta que lo repitas
 - **Tema claro y oscuro**, según Windows o a tu elección
+- **Teclado**: `Ctrl+F` para filtrar la biblioteca y `F5` para volver a buscar
 
 ## Descarga
 
@@ -38,7 +39,8 @@ La interfaz (React) vive dentro del mismo `.exe` gracias a [Tauri](https://tauri
 Qué cuenta como juego:
 
 - **Xbox / Microsoft Store**: los paquetes con `MicrosoftGame.config` o que usan Xbox Live. Un juego UWP antiguo sin Xbox Live no aparecerá
-- **Fuera de tiendas**: programas de editoras de juegos conocidas, o cuya carpeta contiene un motor de juego (Unity, Unreal, GameMaker...)
+- **Fuera de tiendas**: programas de editoras de juegos conocidas, o cuya carpeta contiene un motor de juego (Unity, Unreal, Godot, GameMaker, RPG Maker...)
+- **Sin instalador**: los juegos que Windows ha visto abrirse, según la lista de su barra de juegos. Uno portable que nunca hayas abierto no aparecerá
 - Si falta alguno, añade su carpeta en **Ajustes > Carpetas propias**
 
 ## Desarrollo

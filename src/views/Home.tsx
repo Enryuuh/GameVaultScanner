@@ -1,13 +1,13 @@
 import { AlertTriangle } from 'lucide-react'
 import { ago, bytes, plural } from '../lib/format'
-import { forgotten, totalBytes, useStore } from '../lib/store'
+import { spareBytes, totalBytes, useStore } from '../lib/store'
 import Disk from '../ui/Disk'
 
 export default function Home() {
   const { games, cleanup, disks, scannedAt, errors, scan, startScan, go } = useStore()
   const withGames = new Set(games.map((g) => g.drive)).size
   const idle = scannedAt === null
-  const spare = cleanup && totalBytes(cleanup) + totalBytes(forgotten(games))
+  const spare = cleanup && spareBytes(cleanup, games)
   // La nube y la red solo interesan si guardan juegos: su espacio no es el de este PC.
   const shown = disks.filter((d) =>
     d.driveType === 'fixed' || d.driveType === 'removable' || games.some((g) => g.drive === d.drive))

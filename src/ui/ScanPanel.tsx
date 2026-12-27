@@ -10,7 +10,7 @@ export default function ScanPanel() {
   const scanning = useStore((s) => s.scan !== 'idle')
   const notice = useStore((s) => s.notice)
   return (
-    <div className="pointer-events-none fixed right-6 bottom-6 z-20 w-96" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed right-6 bottom-6 z-20 w-96 max-w-[calc(100vw-3rem)]" role="status" aria-live="polite">
       {scanning ? <Progress /> : notice && <NoticeCard key={notice.text} />}
     </div>
   )

@@ -1,7 +1,8 @@
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type {
-  AppSettings, CleanupItem, DetectedGame, DiskInfo, ScanOptions, ScanProgress, ScanResults, UninstallResult
+  AppSettings, CleanupItem, CsvFormat, DetectedGame, DiskInfo, LoadedSettings, ScanOptions, ScanProgress, ScanResults,
+  UninstallResult
 } from './types'
 
 /** Todo lo que la interfaz puede pedirle al motor en Rust. */
@@ -19,13 +20,14 @@ export const api = {
   loadResults: () => invoke<ScanResults | null>('load_results'),
   findCleanup: () => invoke<CleanupItem[]>('find_cleanup'),
   clearResults: () => invoke<void>('clear_results'),
-  loadSettings: () => invoke<AppSettings>('load_settings'),
+  loadSettings: () => invoke<LoadedSettings>('load_settings'),
   saveSettings: (settings: AppSettings) => invoke<void>('save_settings', { settings }),
   openPath: (path: string) => invoke<void>('open_path', { path }),
   uninstallGame: (game: DetectedGame) => invoke<UninstallResult>('uninstall_game', { game }),
   selectFolder: () => invoke<string | null>('select_folder'),
   exportFile: (name: string, content: string) =>
     invoke<string | null>('export_file', { name, content }),
+  csvFormat: () => invoke<CsvFormat>('csv_format'),
   imageUrl: (path: string) => convertFileSrc(path),
   minimize: () => getCurrentWindow().minimize(),
   toggleMaximize: () => getCurrentWindow().toggleMaximize(),

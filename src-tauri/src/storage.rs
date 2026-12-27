@@ -7,7 +7,10 @@ use std::{env, fs};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use crate::types::{AppSettings, ScanResults, SCAN_RESULTS_VERSION};
+use crate::types::{AppSettings, LoadedSettings, Recovered, ScanResults, SCAN_RESULTS_VERSION};
+
+const BACKUP: &str = "settings.copia.json";
+const DAMAGED: &str = "settings.dañado.json";
 
 pub struct Store {
     dir: PathBuf,
@@ -22,12 +25,43 @@ impl Store {
         Self { dir }
     }
 
+    /// Iconos sacados de los ejecutables.
+    pub fn icons(&self) -> PathBuf {
+        self.dir.join("iconos")
+    }
+
     pub fn settings(&self) -> AppSettings {
         read(&self.dir.join("settings.json")).unwrap_or_default()
     }
 
+    /// Para el arranque: si el archivo esta danado lo repara con la copia.
+    pub fn load_settings(&self) -> LoadedSettings {
+        let file = self.dir.join("settings.json");
+        if let Some(settings) = read(&file) {
+            // Los ajustes de una version anterior aun no tienen copia.
+            if !self.dir.join(BACKUP).exists() {
+                let _ = write(&self.dir.join(BACKUP), &settings);
+            }
+            return LoadedSettings { settings, recovered: None };
+        }
+        // Que no exista es lo normal la primera vez. Ilegible, se aparta sin borrarlo: puede
+        // tener carpetas que el usuario quiera copiar a mano.
+        if !file.exists() {
+            return LoadedSettings::default();
+        }
+        let copy: Option<AppSettings> = read(&self.dir.join(BACKUP));
+        let recovered = Some(if copy.is_some() { Recovered::Backup } else { Recovered::Defaults });
+        let settings = copy.unwrap_or_default();
+        if fs::rename(&file, self.dir.join(DAMAGED)).is_ok() {
+            let _ = write(&file, &settings);
+        }
+        LoadedSettings { settings, recovered }
+    }
+
+    /// Dos escrituras seguidas y no a la vez: un corte solo puede estropear una.
     pub fn save_settings(&self, settings: &AppSettings) -> io::Result<()> {
-        write(&self.dir.join("settings.json"), settings)
+        write(&self.dir.join("settings.json"), settings)?;
+        write(&self.dir.join(BACKUP), settings)
     }
 
     /// Ultimo escaneo, sin lo que se haya desinstalado o borrado desde entonces.
@@ -87,6 +121,30 @@ mod tests {
         s.theme = Theme::Dark;
         store.save_settings(&s).unwrap();
         assert_eq!(store.settings().theme, Theme::Dark);
+    }
+
+    #[test]
+    fn unos_ajustes_danados_se_recuperan_de_la_copia() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| dir.path().join(name);
+        let store = Store::at(dir.path().into());
+        // La primera vez no hay archivo, y eso no es un fallo.
+        assert_eq!(store.load_settings().recovered, None);
+
+        // Los de una version anterior no traen copia: se hace al cargarlos.
+        fs::write(file("settings.json"), r#"{"theme":"dark"}"#).unwrap();
+        store.load_settings();
+        fs::write(file("settings.json"), r#"{"theme":"da"#).unwrap();
+        let loaded = store.load_settings();
+        assert_eq!((loaded.settings.theme, loaded.recovered), (Theme::Dark, Some(Recovered::Backup)));
+        assert_eq!(fs::read_to_string(file(DAMAGED)).unwrap(), r#"{"theme":"da"#);
+        // Ya esta arreglado: no vuelve a avisar.
+        assert_eq!(store.load_settings().recovered, None);
+
+        fs::write(file("settings.json"), "").unwrap();
+        fs::write(file(BACKUP), "tampoco").unwrap();
+        let loaded = store.load_settings();
+        assert_eq!((loaded.settings.theme, loaded.recovered), (Theme::System, Some(Recovered::Defaults)));
     }
 
     #[test]

@@ -2,23 +2,30 @@
 
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rayon::prelude::*;
 
 use crate::control::ScanControl;
-use crate::scanners::{custom, Ctx, SOURCES};
+use crate::scanners::{custom, known, minecraft, Ctx, SOURCES};
 use crate::types::*;
 use crate::walk::{heavy_items, HeavyProgress, HeavyRoot};
-use crate::{disks, paths};
+use crate::{disks, icons, paths, registry};
 
 /// Parte de la barra que ocupan las fuentes cuando ademas hay analisis completo.
 const SOURCES_SHARE: f64 = 0.05;
 
 const HEAVY_TICK: Duration = Duration::from_millis(150);
 
-pub fn run(options: &ScanOptions, ctl: &ScanControl, report: &(dyn Fn(ScanProgress) + Sync)) -> ScanResults {
+/// `icons_dir` es donde se guardan los iconos sacados de los ejecutables.
+pub fn run(
+    options: &ScanOptions,
+    ctl: &ScanControl,
+    icons_dir: &Path,
+    report: &(dyn Fn(ScanProgress) + Sync),
+) -> ScanResults {
     let started = Instant::now();
     let send = |phase: String, fraction: f64, detail: Option<String>, level: Level| {
         report(ScanProgress { phase, fraction, detail, level })
@@ -27,8 +34,9 @@ pub fn run(options: &ScanOptions, ctl: &ScanControl, report: &(dyn Fn(ScanProgre
     send("Leyendo discos".into(), 0.0, None, Level::Info);
     let disks = disks::list();
 
-    let active: Vec<_> = SOURCES.iter().filter(|s| options.enabled(s.platform)).collect();
-    let steps = active.len() + usize::from(!options.scan_paths.is_empty());
+    let (active, off): (Vec<_>, Vec<_>) = SOURCES.iter().partition(|s| options.enabled(s.platform));
+    let with_known = options.enabled(Platform::Other);
+    let steps = active.len() + usize::from(!options.scan_paths.is_empty()) + usize::from(with_known);
     let share = if options.include_heavy_folders { SOURCES_SHARE } else { 1.0 };
     let done = AtomicUsize::new(0);
     let step = |name: &str, found: usize, errors: &[ScanError]| {
@@ -42,7 +50,7 @@ pub fn run(options: &ScanOptions, ctl: &ScanControl, report: &(dyn Fn(ScanProgre
 
     // Un fallo, incluso un panic, afecta solo a su fuente.
     let guarded = |name: &str, scan: &dyn Fn(&Ctx) -> Result<Vec<DetectedGame>, String>| {
-        let ctx = Ctx::new(ctl, &disks);
+        let ctx = Ctx::new(ctl, &disks).with_icons(icons_dir);
         let result = catch_unwind(AssertUnwindSafe(|| scan(&ctx)))
             .unwrap_or_else(|_| Err("Error interno al leer esta fuente".into()));
         let mut errors: Vec<ScanError> = Vec::new();
@@ -69,7 +77,22 @@ pub fn run(options: &ScanOptions, ctl: &ScanControl, report: &(dyn Fn(ScanProgre
         found.extend(games);
         errors.extend(failed);
     }
-    let games = deduplicate(found);
+    let mut games = deduplicate(found);
+    if with_known {
+        // Lo ultimo: solo aporta lo que ninguna otra fuente haya visto.
+        let hidden = || {
+            let ctx = Ctx::new(ctl, &disks).without_sizes();
+            off.par_iter().flat_map(|s| (s.scan)(&ctx).unwrap_or_default()).collect()
+        };
+        let (more, failed) = guarded("Otros juegos abiertos", &|ctx| Ok(known::scan(ctx, &games, &hidden)));
+        games.extend(more);
+        errors.extend(failed);
+        sort(&mut games);
+    }
+    if games.iter().any(|g| g.cover.is_none()) && !ctl.cancelled() {
+        icons::fill(&mut games, &registry::installed(), icons_dir);
+    }
+    minecraft::share_cover(&mut games);
 
     let mut heavy = None;
     if options.include_heavy_folders && !ctl.cancelled() {
@@ -183,13 +206,22 @@ fn deduplicate(found: Vec<DetectedGame>) -> Vec<DetectedGame> {
     });
 
     let mut games: Vec<_> = by_path.into_values().collect();
-    games.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then_with(|| a.name.cmp(&b.name)));
+    sort(&mut games);
     games
+}
+
+fn sort(games: &mut [DetectedGame]) {
+    games.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then_with(|| a.name.cmp(&b.name)));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn search(options: &ScanOptions, ctl: &ScanControl) -> ScanResults {
+        let icons = tempfile::tempdir().unwrap();
+        run(options, ctl, icons.path(), &|_| {})
+    }
 
     fn game(name: &str, path: &str, platform: Platform) -> DetectedGame {
         DetectedGame::new(name, path, 1, platform)
@@ -227,7 +259,7 @@ mod tests {
             platform_toggles: SOURCES.iter().map(|s| (s.platform, false)).collect(),
             ..Default::default()
         };
-        let r = run(&options, &ScanControl::default(), &|_| {});
+        let r = search(&options, &ScanControl::default());
         assert!(r.games.is_empty() && r.errors.is_empty() && !r.disks.is_empty());
         assert_eq!(r.heavy_scanned_at, None);
     }
@@ -239,7 +271,7 @@ mod tests {
             scan_paths: vec![r"C:\no-existe-gamevault".into()],
             ..Default::default()
         };
-        let r = run(&options, &ScanControl::default(), &|_| {});
+        let r = search(&options, &ScanControl::default());
         assert_eq!(r.errors.len(), 1);
         assert_eq!(r.errors[0].source, "Carpetas propias");
     }
@@ -249,7 +281,7 @@ mod tests {
         let ctl = ScanControl::default();
         ctl.cancel();
         let options = ScanOptions { include_heavy_folders: true, ..Default::default() };
-        assert!(run(&options, &ctl, &|_| {}).heavy_items.is_empty());
+        assert!(search(&options, &ctl).heavy_items.is_empty());
     }
 
     #[test]

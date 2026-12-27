@@ -9,6 +9,10 @@ export type View = 'home' | 'library' | 'space' | 'settings'
 export type ScanState = 'idle' | 'running' | 'paused'
 export type SortField = 'name' | 'platform' | 'path' | 'lastPlayed' | 'size'
 export type LibraryTab = 'games' | 'heavy'
+export interface Sort {
+  field: SortField
+  asc: boolean
+}
 
 export interface Filters {
   search: string
@@ -45,7 +49,9 @@ interface State {
 
   tab: LibraryTab
   filters: Filters
-  sort: { field: SortField; asc: boolean }
+  sort: Sort
+  /** Carpetas abiertas en el arbol, por ruta. */
+  expanded: ReadonlySet<string>
 
   init: () => Promise<void>
   /** Vuelve a leer lo guardado: el motor omite lo que ya no existe en disco. */
@@ -65,6 +71,7 @@ interface State {
   setFilter: (patch: Partial<Filters>) => void
   resetFilters: () => void
   sortBy: (field: SortField) => void
+  toggleFolder: (path: string) => void
 }
 
 function fromResults(r: ScanResults): Partial<State> {
@@ -109,11 +116,17 @@ export const useStore = create<State>((set, get) => ({
   tab: 'games',
   filters: NO_FILTERS,
   sort: { field: 'size', asc: false },
+  expanded: new Set(),
 
   init: async () => {
     try {
-      const [settings, results] = await Promise.all([api.loadSettings(), api.loadResults()])
+      const [{ settings, recovered }, results] = await Promise.all([api.loadSettings(), api.loadResults()])
       set({ settings, ...(results ? fromResults(results) : {}), ready: true })
+      if (recovered === 'backup') {
+        get().notify('El archivo de ajustes estaba dañado. Se ha recuperado la copia.')
+      } else if (recovered) {
+        get().notify('El archivo de ajustes estaba dañado y no había copia. Revisa tus tiendas y carpetas en Ajustes.', 'error')
+      }
       // Lo guardado puede ser de hace dias: el espacio libre se consulta siempre.
       const disks = await api.getDisks()
       if (disks.length > 0) set({ disks })
@@ -185,7 +198,13 @@ export const useStore = create<State>((set, get) => ({
       sort: sort.field === field
         ? { field, asc: !sort.asc }
         : { field, asc: field !== 'size' && field !== 'lastPlayed' }
-    }))
+    })),
+  toggleFolder: (path) =>
+    set((s) => {
+      const expanded = new Set(s.expanded)
+      if (!expanded.delete(path)) expanded.add(path)
+      return { expanded }
+    })
 }))
 
 let measuring = false
@@ -248,6 +267,29 @@ export function forgotten(games: DetectedGame[]): DetectedGame[] {
 
 export const totalBytes = (items: { sizeBytes: number }[]): number => items.reduce((sum, i) => sum + i.sizeBytes, 0)
 
+/** Copias del mismo juego en dos tiendas, por ruta. Los emuladores no cuentan: comparten nombre a menudo. */
+export function copies(games: DetectedGame[]): Map<string, DetectedGame[]> {
+  const byName = new Map<string, DetectedGame[]>()
+  for (const game of games) {
+    const name = fold(game.name).replace(/[^\p{L}\p{N}]+/gu, '')
+    if (game.platform === 'emulator' || name.length < 3) continue
+    byName.set(name, [...(byName.get(name) ?? []), game])
+  }
+  const found = [...byName.values()].filter((group) => group.length > 1)
+  return new Map(found.flatMap((group) => group.map((game) => [game.path, group.filter((g) => g !== game)])))
+}
+
+/** Lo que se podria quitar: restos, caches, juegos olvidados y copias. De cada juego repetido se conserva uno. */
+export function spareBytes(cleanup: CleanupItem[], games: DetectedGame[]): number {
+  const spare = new Set(forgotten(games))
+  for (const [path, others] of copies(games)) {
+    const game = games.find((g) => g.path === path)!
+    const kept = others.some((o) => o.sizeBytes > game.sizeBytes || (o.sizeBytes === game.sizeBytes && o.path < path))
+    if (kept) spare.add(game)
+  }
+  return totalBytes(cleanup) + totalBytes([...spare])
+}
+
 export const SIZES: { id: string; label: string; min: number; max: number }[] = [
   { id: 'xl', label: 'Más de 50 GB', min: 50 * GB, max: Infinity },
   { id: 'l', label: 'De 10 a 50 GB', min: 10 * GB, max: 50 * GB },
@@ -258,12 +300,7 @@ export const SIZES: { id: string; label: string; min: number; max: number }[] = 
 /** Sin tildes ni mayusculas: "pokemon" encuentra "Pokémon". */
 const fold = (s: string): string => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-export function visibleItems(
-  items: DetectedGame[], filters: Filters, sort: { field: SortField; asc: boolean }
-): DetectedGame[] {
-  const query = fold(filters.search.trim())
-  const size = SIZES.find((s) => s.id === filters.size)
-
+function comparator(sort: Sort): (a: DetectedGame, b: DetectedGame) => number {
   const compare = (a: DetectedGame, b: DetectedGame): number => {
     switch (sort.field) {
       case 'name': return a.name.localeCompare(b.name, 'es')
@@ -273,12 +310,47 @@ export function visibleItems(
       case 'size': return a.sizeBytes - b.sizeBytes
     }
   }
+  return (a, b) => (sort.asc ? compare(a, b) : -compare(a, b))
+}
 
+export function visibleItems(items: DetectedGame[], filters: Filters, sort: Sort): DetectedGame[] {
+  const query = fold(filters.search.trim())
+  const size = SIZES.find((s) => s.id === filters.size)
   return items
     .filter((g) =>
       (!filters.drive || g.drive === filters.drive) &&
       (!filters.platform || g.platform === filters.platform) &&
       (!size || (g.sizeBytes >= size.min && g.sizeBytes < size.max)) &&
       (!query || fold(g.name).includes(query) || fold(g.path).includes(query)))
-    .sort((a, b) => (sort.asc ? compare(a, b) : -compare(a, b)))
+    .sort(comparator(sort))
+}
+
+export interface TreeRow {
+  item: DetectedGame
+  depth: number
+  hasChildren: boolean
+}
+
+/** Cada carpeta dentro de la que la contiene. Solo salen las que cuelgan de una abierta. */
+export function treeRows(items: DetectedGame[], expanded: ReadonlySet<string>, sort: Sort): TreeRow[] {
+  const listed = new Set(items.map((i) => i.path.toLowerCase()))
+  const inside = new Map<string, DetectedGame[]>()
+  for (const item of items) {
+    let parent = item.path.toLowerCase()
+    do {
+      parent = parent.slice(0, Math.max(0, parent.lastIndexOf('\\')))
+    } while (parent && !listed.has(parent))
+    inside.set(parent, [...(inside.get(parent) ?? []), item])
+  }
+  const order = comparator(sort)
+  const rows: TreeRow[] = []
+  const add = (parent: string, depth: number): void => {
+    for (const item of (inside.get(parent) ?? []).sort(order)) {
+      const key = item.path.toLowerCase()
+      rows.push({ item, depth, hasChildren: inside.has(key) })
+      if (expanded.has(item.path)) add(key, depth + 1)
+    }
+  }
+  add('', 0)
+  return rows
 }

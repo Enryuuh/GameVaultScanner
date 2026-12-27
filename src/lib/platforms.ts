@@ -9,7 +9,7 @@ export const PLATFORMS: { id: Platform; label: string; hint?: string }[] = [
   { id: 'battlenet', label: 'Battle.net' },
   { id: 'gog', label: 'GOG Galaxy' },
   { id: 'emulator', label: 'Emuladores', hint: 'RetroArch, Dolphin, PCSX2 y otros' },
-  { id: 'other', label: 'Fuera de tiendas', hint: 'Riot, Rockstar, Roblox y similares' }
+  { id: 'other', label: 'Fuera de tiendas', hint: 'Riot, Rockstar, Roblox, Minecraft y similares' }
 ]
 
 const SHORT: Record<Platform, string> = {
@@ -21,6 +21,9 @@ export const platformName = (p: Platform): string => SHORT[p]
 
 /** Que va a pasar exactamente al confirmar, segun quien desinstala. */
 export function uninstallNotice(game: DetectedGame): string {
+  if (game.appId === 'minecraft') {
+    return 'Se abrirá su carpeta. Dentro están tus mundos: haz una copia antes de borrar nada.'
+  }
   switch (game.platform) {
     case 'steam': return 'Se abrirá Steam para que confirmes la desinstalación.'
     case 'xbox': return 'Windows lo quitará de inmediato, sin volver a preguntar.'

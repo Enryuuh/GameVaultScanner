@@ -37,10 +37,7 @@ pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
                 .unwrap_or(&package.id_name)
                 .clone();
             let mut game = DetectedGame::new(name, &path, ctx.size(&path), Platform::Xbox);
-            game.cover = config
-                .logo
-                .map(|logo| paths::clean(&format!(r"{path}\{logo}")))
-                .filter(|logo| Path::new(logo).is_file());
+            game.cover = config.logos.iter().filter_map(|logo| asset(Path::new(&path), logo)).find(|logo| !is_placeholder(logo));
             game.app_id = Some(package.full_name);
             (package.id_name, config.dlc_of, game)
         })
@@ -76,11 +73,39 @@ fn packages() -> windows::core::Result<Vec<Package>> {
         .collect())
 }
 
+/// Logo de 480 px que Unreal trae de relleno. Hay juegos publicados que olvidaron cambiarlo.
+const UNREAL_PLACEHOLDER_BYTES: u64 = 10116;
+
+fn is_placeholder(logo: &str) -> bool {
+    std::fs::metadata(logo).is_ok_and(|m| m.len() == UNREAL_PLACEHOLDER_BYTES)
+}
+
+/// Imagen de un paquete. A menudo el nombre declarado no existe tal cual: Windows elige entre
+/// variantes como `Logo.scale-200.png`. Se queda la que mas pesa, que es la mas nitida.
+fn asset(dir: &Path, declared: &str) -> Option<String> {
+    let file = paths::clean(&dir.join(declared).to_string_lossy());
+    let path = Path::new(&file);
+    if path.is_file() {
+        return Some(file);
+    }
+    let prefix = format!("{}.", path.file_stem()?.to_string_lossy().to_lowercase());
+    super::files_with_ext(path.parent()?, &path.extension()?.to_string_lossy())?
+        .into_iter()
+        .filter(|p| {
+            let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+            // Las de alto contraste son siluetas en blanco y negro.
+            name.starts_with(&prefix) && !name.contains("contrast-")
+        })
+        .max_by_key(|p| p.metadata().map_or(0, |m| m.len()))
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Lo que distingue un juego de cualquier otra app de la Store.
 #[derive(Debug, Default, PartialEq)]
 struct GameConfig {
     name: String,
-    logo: Option<String>,
+    /// De mayor a menor.
+    logos: Vec<String>,
     /// Nombre del paquete del juego base, si esto es un DLC.
     dlc_of: Option<String>,
 }
@@ -91,15 +116,18 @@ impl GameConfig {
             return Some(Self::parse(&String::from_utf8_lossy(&bytes)));
         }
         // Juegos UWP anteriores a MicrosoftGame.config: se reconocen por usar Xbox Live.
-        let legacy = dir.join("xboxservices.config").is_file()
-            || std::fs::read(dir.join("AppxManifest.xml"))
-                .is_ok_and(|m| String::from_utf8_lossy(&m).contains("\"ms-xbl-"));
-        legacy.then(Self::default)
+        let manifest = std::fs::read(dir.join("AppxManifest.xml")).unwrap_or_default();
+        let manifest = String::from_utf8_lossy(&manifest);
+        let legacy = dir.join("xboxservices.config").is_file() || manifest.contains("\"ms-xbl-");
+        // En estos, los grandes son azulejos casi vacios: el dibujo llena solo el icono de la
+        // lista de aplicaciones, que ademas viene en 256 px.
+        let mut logos = logos(&manifest);
+        logos.reverse();
+        legacy.then(|| Self { logos, ..Self::default() })
     }
 
     fn parse(xml: &str) -> Self {
         static NAME: OnceLock<Regex> = OnceLock::new();
-        static LOGO: OnceLock<Regex> = OnceLock::new();
         static PARENT: OnceLock<Regex> = OnceLock::new();
         let find = |cell: &OnceLock<Regex>, pattern: &str| {
             cell.get_or_init(|| Regex::new(pattern).unwrap()).captures(xml).map(|c| unescape(&c[1]))
@@ -108,10 +136,19 @@ impl GameConfig {
         let is_dlc = xml.contains("<TargetDeviceFamilyForDLC") || xml.contains("<AllowedProducts");
         Self {
             name: find(&NAME, r#"DefaultDisplayName\s*=\s*"([^"]*)""#).unwrap_or_default(),
-            logo: find(&LOGO, r#"Square150x150Logo\s*=\s*"([^"]+)""#),
+            logos: logos(xml),
             dlc_of: find(&PARENT, r#"<MainPackageDependency\s+Name\s*=\s*"([^"]+)""#).filter(|_| is_dlc),
         }
     }
+}
+
+fn logos(xml: &str) -> Vec<String> {
+    static LOGO: OnceLock<Regex> = OnceLock::new();
+    let pattern = LOGO.get_or_init(|| Regex::new(r#"Square(480|310|150|44)x\d+Logo\s*=\s*"([^"]+)""#).unwrap());
+    let mut found: Vec<(u32, String)> =
+        pattern.captures_iter(xml).map(|c| (c[1].parse().unwrap_or(0), unescape(&c[2]))).collect();
+    found.sort_by_key(|(side, _)| std::cmp::Reverse(*side));
+    found.into_iter().map(|(_, logo)| logo).collect()
 }
 
 fn unescape(s: &str) -> String {
@@ -125,9 +162,30 @@ mod tests {
     #[test]
     fn juego_con_atributos_en_varias_lineas() {
         let c = GameConfig::parse(
-            "<Game configVersion=\"1\"><Identity Name=\"x\" />\n<ShellVisuals\n  DefaultDisplayName=\"Tom &amp; Jerry\"\n  Square150x150Logo=\"Logo_150.png\" /></Game>",
+            "<Game configVersion=\"1\"><Identity Name=\"x\" />\n<ShellVisuals\n  DefaultDisplayName=\"Tom &amp; Jerry\"\n  Square150x150Logo=\"Logo_150.png\" Square480x480Logo = \"Logo_480.png\" /></Game>",
         );
-        assert_eq!(c, GameConfig { name: "Tom & Jerry".into(), logo: Some("Logo_150.png".into()), dlc_of: None });
+        let logos = vec!["Logo_480.png".to_string(), "Logo_150.png".to_string()];
+        assert_eq!(c, GameConfig { name: "Tom & Jerry".into(), logos, dlc_of: None });
+    }
+
+    #[test]
+    fn logo_con_variantes_de_escala() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, size) in [
+            ("Logo.scale-100.png", 10),
+            ("Logo.scale-200.png", 40),
+            ("Logo.contrast-white_scale-200.png", 90),
+            ("LogoPequeno.scale-400.png", 99),
+        ] {
+            std::fs::write(dir.path().join(name), vec![0; size]).unwrap();
+        }
+        assert!(asset(dir.path(), "Logo.png").unwrap().ends_with(r"\Logo.scale-200.png"));
+        assert_eq!(asset(dir.path(), "Otro.png"), None);
+        std::fs::write(dir.path().join("Otro.png"), "").unwrap();
+        let other = asset(dir.path(), "Otro.png").unwrap();
+        assert!(other.ends_with(r"\Otro.png") && !is_placeholder(&other));
+        std::fs::write(&other, vec![0; UNREAL_PLACEHOLDER_BYTES as usize]).unwrap();
+        assert!(is_placeholder(&other));
     }
 
     #[test]
@@ -143,7 +201,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("AppxManifest.xml"), "<Package><Application/></Package>").unwrap();
         assert_eq!(GameConfig::read(dir.path()), None);
-        std::fs::write(dir.path().join("AppxManifest.xml"), r#"<uap:Protocol Name="ms-xbl-1234abcd"/>"#).unwrap();
-        assert_eq!(GameConfig::read(dir.path()), Some(GameConfig::default()));
+        std::fs::write(dir.path().join("AppxManifest.xml"), r#"<uap:VisualElements Square150x150Logo="Azulejo.png" Square44x44Logo="Lista.png"/><uap:Protocol Name="ms-xbl-1234abcd"/>"#).unwrap();
+        let logos = vec!["Lista.png".to_string(), "Azulejo.png".to_string()];
+        assert_eq!(GameConfig::read(dir.path()), Some(GameConfig { logos, ..Default::default() }));
     }
 }

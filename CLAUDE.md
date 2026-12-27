@@ -24,7 +24,8 @@ src-tauri/
     ├── walk.rs              # Medición de carpetas en paralelo y análisis completo
     ├── control.rs           # Pausa y cancelación cooperativas
     ├── disks.rs             # Unidades, y cuáles son discos de verdad
-    ├── registry.rs          # Registro de Windows y programas instalados
+    ├── registry.rs          # Registro de Windows, programas instalados y juegos que Windows ha visto abrirse
+    ├── icons.rs             # Icono de los juegos sin portada, sacado de su .exe
     ├── cleanup.rs           # Restos de juegos desinstalados y cachés (solo informa)
     ├── uninstall.rs         # Desinstalar y abrir carpetas
     ├── storage.rs           # Ajustes y último resultado
@@ -58,6 +59,11 @@ src/
 - Tamaño de los juegos de Steam: se mide la carpeta. `SizeOnDisk` del manifiesto no cuenta lo que el juego descarga por su cuenta (Master Duel: 0,4 GB anotados, 12,7 reales)
 - Restos de Steam: carpetas de `common` que ningún manifiesto nombra, herramientas incluidas. Con un solo manifiesto ilegible se omite la biblioteca entera. Pueden tener mods o partidas: el texto nunca debe darlos por basura
 - `find_cleanup` va aparte de la búsqueda y no se guarda: una carpeta Temp descuidada tarda más que todos los juegos juntos
+- Orden de búsqueda: primero las tiendas y al final `scanners/known.rs`, que solo añade lo que nadie ha visto. Con una tienda apagada la recorre sin medir, para que sus juegos no se cuelen como «Otra»
+- Carpeta de un programa: si el instalador no la escribe, se deduce (`declared: false`) y se descarta cuando dos programas la comparten
+- Minecraft: TLauncher registra `.minecraft` como suya. Nunca ejecutar un desinstalador sobre esas carpetas (`DATA_ID`): dentro están los mundos
+- Carpetas del usuario: con `known_folder`, no con `USERPROFILE\Desktop`. OneDrive mueve el Escritorio
+- `settings.json` tiene copia (`settings.copia.json`). Si se daña, se recupera sola y se avisa
 - Los ajustes se guardan en cola (`saving` en `store.ts`): dos escrituras a la vez corrompían `settings.json`
 - Alto contraste de Windows (`forced-colors`): anula fondos y sombras. Los estados que solo se marquen así necesitan su regla al final de `index.css`
 - Google Drive se anuncia como disco fijo. `disks.rs` lo detecta para que el análisis completo no recorra la nube
