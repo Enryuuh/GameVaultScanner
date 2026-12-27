@@ -1,10 +1,11 @@
 import { AlertTriangle } from 'lucide-react'
 import { ago, bytes, plural } from '../lib/format'
 import { spareBytes, totalBytes, useStore } from '../lib/store'
+import ChangeList from '../ui/ChangeList'
 import Disk from '../ui/Disk'
 
 export default function Home() {
-  const { games, cleanup, disks, scannedAt, errors, scan, startScan, go } = useStore()
+  const { games, cleanup, changes, disks, scannedAt, errors, scan, startScan, go } = useStore()
   const withGames = new Set(games.map((g) => g.drive)).size
   const idle = scannedAt === null
   const spare = cleanup && spareBytes(cleanup, games)
@@ -74,6 +75,8 @@ export default function Home() {
           <Disk key={disk.drive} disk={disk} games={games.filter((g) => g.drive === disk.drive)} />
         ))}
       </div>
+
+      {changes && changes.items.length > 0 && <ChangeList changes={changes} />}
     </div>
   )
 }

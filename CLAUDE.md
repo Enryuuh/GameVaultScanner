@@ -27,6 +27,11 @@ src-tauri/
     ├── registry.rs          # Registro de Windows, programas instalados y juegos que Windows ha visto abrirse
     ├── icons.rs             # Icono de los juegos sin portada, sacado de su .exe
     ├── cleanup.rs           # Restos de juegos desinstalados, cachés y papelera (solo informa)
+    ├── leftovers.rs         # Restos de Epic, Xbox, EA, Ubisoft, GOG y Battle.net
+    ├── others.rs            # Desglose de «Otros archivos» de un disco
+    ├── changes.rs           # Qué ha cambiado entre dos búsquedas
+    ├── requirements.rs      # Si un juego necesita SSD, según la tienda de Steam
+    ├── moves.rs             # Qué juegos conviene mover de disco
     ├── uninstall.rs         # Desinstalar y abrir carpetas
     ├── storage.rs           # Ajustes y último resultado
     ├── paths.rs             # Normalización y comparación de rutas
@@ -58,6 +63,11 @@ src/
 - Workshop: Steam lo guarda fuera del juego (`steamapps\workshop\content\<appid>`) y anota su tamaño en `appworkshop_<appid>.acf`. Va sumado en `sizeBytes`
 - Tamaño de los juegos de Steam: se mide la carpeta. `SizeOnDisk` del manifiesto no cuenta lo que el juego descarga por su cuenta (Master Duel: 0,4 GB anotados, 12,7 reales)
 - Restos de Steam: carpetas de `common` que ningún manifiesto nombra, herramientas incluidas. Con un solo manifiesto ilegible se omite la biblioteca entera. Pueden tener mods o partidas: el texto nunca debe darlos por basura
+- Restos de las demás tiendas (`leftovers.rs`): una carpeta con la marca de la tienda que ninguna tienda conoce. Si no se puede leer la lista entera de una, no se señala nada suyo. En `XboxGames\GameSave` están las partidas, y Windows puede no decir la ruta de un paquete instalado
+- Epic Games Launcher 2 (finales de 2026) guarda sus juegos en `%LOCALAPPDATA%\com.epicgames.eglv2\installations.jsonl` y vacía los `.item` del antiguo. Se leen los dos. El nuevo sí dice cuándo se jugó
+- `anterior.json` es la búsqueda con la que se compara. Solo se renueva si la última tiene más de 12 horas: buscar dos veces seguidas no debe borrar los cambios
+- La app no usa Internet salvo `requirements.rs`, y solo con `checkRequirements` encendido. Cualquier otra consulta necesita su propio permiso
+- Mover juegos: solo sale de un SSD el que se sabe que no lo pide. Lo desconocido se dice, no se supone. DirectStorage no sirve como señal: lo llevan juegos pequeños de Unity
 - `find_cleanup` va aparte de la búsqueda y no se guarda: una carpeta Temp descuidada tarda más que todos los juegos juntos
 - Orden de búsqueda: primero las tiendas y al final `scanners/known.rs`, que solo añade lo que nadie ha visto. Con una tienda apagada la recorre sin medir, para que sus juegos no se cuelen como «Otra»
 - Carpeta de un programa: si el instalador no la escribe, se deduce (`declared: false`) y se descarta cuando dos programas la comparten

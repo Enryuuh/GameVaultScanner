@@ -102,6 +102,19 @@ export default function Settings() {
         </Line>
       </Group>
 
+      <Group title="Internet" text="La app funciona sin conexión. Esto es lo único que consulta fuera de tu PC.">
+        <Line
+          title="Mirar qué juegos necesitan SSD"
+          text="Lo busca en la tienda de Steam para sugerirte en qué disco va mejor cada uno. Solo envía el número o el nombre del juego."
+        >
+          <Switch
+            label="Mirar qué juegos necesitan SSD"
+            checked={settings.checkRequirements}
+            onChange={(checkRequirements) => update({ checkRequirements })}
+          />
+        </Line>
+      </Group>
+
       <Group title="Aplicación">
         <Line title="Apariencia">
           <Segmented label="Apariencia" value={settings.theme} options={THEMES} onChange={(theme) => update({ theme })} />

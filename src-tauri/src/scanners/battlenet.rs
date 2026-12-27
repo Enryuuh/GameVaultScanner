@@ -47,6 +47,14 @@ pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
         .collect())
 }
 
+/// Todas las carpetas que Battle.net conoce. `None` si no se pudieron leer: el propio programa
+/// figura en su base, asi que vacia significa que no se entendio.
+pub fn known_folders() -> Option<Vec<String>> {
+    let db = std::fs::read(program_data().join(r"Battle.net\Agent\product.db")).ok()?;
+    let found: Vec<String> = installs(&db).into_iter().map(|(_, path)| path).collect();
+    (!found.is_empty()).then_some(found)
+}
+
 fn name_of(uid: &str, path: &str) -> String {
     let uid = uid.to_lowercase();
     match NAMES.iter().find(|(code, _)| *code == uid) {

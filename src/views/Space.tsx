@@ -7,6 +7,7 @@ import type { CleanupItem, DetectedGame } from '../lib/types'
 import Cover from '../ui/Cover'
 import Empty from '../ui/Empty'
 import Group from '../ui/Group'
+import Moves from '../ui/Moves'
 import { askUninstall } from '../ui/UninstallDialog'
 
 export default function Space() {
@@ -39,15 +40,13 @@ export default function Space() {
   const repeated = games.filter((g) => twins.has(g.path)).sort((a, b) => a.name.localeCompare(b.name, 'es'))
   const total = spareBytes(cleanup, games)
 
-  if (total === 0) {
-    return <Empty title="No hay nada que liberar" text="No encontramos restos, cachés grandes, juegos repetidos ni olvidados." />
-  }
-
   return (
     <div className="page">
       <h1 className="text-3xl font-semibold tracking-tight">Liberar espacio</h1>
       <p className="num mt-1 text-soft">
-        Hasta {bytes(total)}. La app no borra carpetas: las abre para que decidas tú.
+        {total > 0
+          ? `Hasta ${bytes(total)}. La app no borra carpetas: las abre para que decidas tú.`
+          : 'No hay nada que liberar: ni restos, ni cachés grandes, ni juegos repetidos u olvidados.'}
       </p>
 
       {repeated.length > 0 && (
@@ -61,9 +60,9 @@ export default function Space() {
       {leftovers.length > 0 && (
         <Group
           title="Restos de juegos"
-          text={`${bytes(totalBytes(leftovers))} en carpetas de juegos que Steam ya no tiene instalados. Pueden guardar partidas, mods o mapas tuyos: míralas antes de borrar.`}
+          text={`${bytes(totalBytes(leftovers))} en carpetas de juegos que su tienda ya no tiene instalados. Pueden guardar partidas, mods o mapas tuyos: míralas antes de borrar.`}
         >
-          {leftovers.map((item) => <Folder key={item.path} item={item} text={`En ${item.path.slice(0, item.path.lastIndexOf('\\'))}`} />)}
+          {leftovers.map((item) => <Folder key={item.path} item={item} text={`${item.platform ? `${platformName(item.platform)}, en` : 'En'} ${item.path.slice(0, item.path.lastIndexOf('\\'))}`} />)}
         </Group>
       )}
 
@@ -76,10 +75,13 @@ export default function Space() {
         </Group>
       )}
 
+      {/* Antes de los olvidados, que pueden ser muchos y lo dejarian escondido. */}
+      <Moves />
+
       {unused.length > 0 && (
         <Group
           title="Más de seis meses sin abrir"
-          text={`${bytes(totalBytes(unused))} en juegos de Steam, la única tienda que guarda cuándo jugaste.`}
+          text={`${bytes(totalBytes(unused))} en juegos de Steam o Epic. Las demás tiendas no guardan cuándo jugaste.`}
         >
           {unused.map((game) => (
             <Game key={game.path} game={game} text={`Última vez el ${date(game.lastPlayed!)}`} />

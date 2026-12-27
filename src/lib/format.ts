@@ -16,6 +16,17 @@ export function bytes(n: number): string {
   return `${value.toLocaleString('es', { maximumFractionDigits: digits })} ${UNITS[i]}`
 }
 
+/** +4,2 GB, −3 GB. */
+export const signedBytes = (n: number): string => `${n < 0 ? '−' : '+'}${bytes(Math.abs(n))}`
+
+const conjunction = new Intl.ListFormat('es', { type: 'conjunction' })
+
+/** «Uno, Dos y Tres», hasta seis. */
+export function list(names: string[]): string {
+  const shown = names.length > 6 ? [...names.slice(0, 5), plural(names.length - 5, 'juego más', 'juegos más')] : names
+  return conjunction.format(shown)
+}
+
 export function plural(n: number, one: string, many: string): string {
   return `${n.toLocaleString('es')} ${n === 1 ? one : many}`
 }

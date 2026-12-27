@@ -1,8 +1,8 @@
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type {
-  AppSettings, CleanupItem, CsvFormat, DetectedGame, DiskInfo, LoadedSettings, ScanOptions, ScanProgress, ScanResults,
-  UninstallResult
+  AppSettings, Changes, CleanupItem, CsvFormat, DetectedGame, DiskInfo, LoadedSettings, MoveReport, OtherItem,
+  ScanOptions, ScanProgress, ScanResults, UninstallResult
 } from './types'
 
 /** Todo lo que la interfaz puede pedirle al motor en Rust. */
@@ -19,6 +19,12 @@ export const api = {
   getDisks: () => invoke<DiskInfo[]>('get_disks'),
   loadResults: () => invoke<ScanResults | null>('load_results'),
   findCleanup: () => invoke<CleanupItem[]>('find_cleanup'),
+  /** Recorre el disco entero: tarda. */
+  otherFiles: (drive: string) => invoke<OtherItem[]>('other_files', { drive }),
+  /** `null` si aun no hay dos busquedas que comparar. */
+  findChanges: () => invoke<Changes | null>('find_changes'),
+  /** Sin el permiso de Ajustes llega vacio. */
+  findMoves: () => invoke<MoveReport>('find_moves'),
   clearResults: () => invoke<void>('clear_results'),
   loadSettings: () => invoke<LoadedSettings>('load_settings'),
   saveSettings: (settings: AppSettings) => invoke<void>('save_settings', { settings }),

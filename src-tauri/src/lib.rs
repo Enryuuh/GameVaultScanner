@@ -1,10 +1,15 @@
+mod changes;
 mod cleanup;
 pub mod control;
 mod disks;
 mod icons;
 mod job;
+mod leftovers;
+mod moves;
+mod others;
 mod paths;
 mod registry;
+mod requirements;
 pub mod scan;
 mod scanners;
 mod storage;
@@ -111,11 +116,50 @@ async fn load_results(app: AppHandle) -> Result<Option<ScanResults>, String> {
 async fn find_cleanup() -> Result<Vec<CleanupItem>, String> {
     blocking(|| {
         let store = Store::new();
-        let with_steam = store.settings().platform_toggles.get(&Platform::Steam).copied().unwrap_or(true);
+        let toggles = store.settings().platform_toggles;
         let games = store.results().map(|r| r.games).unwrap_or_default();
-        cleanup::find(with_steam, &games)
+        cleanup::find(&|platform| toggles.get(&platform).copied().unwrap_or(true), &games)
     })
     .await?
+}
+
+/// Recorre el disco entero: solo cuando se pide.
+#[tauri::command]
+async fn other_files(drive: String) -> Result<Vec<OtherItem>, String> {
+    blocking(move || others::breakdown(&drive, &Store::new().results().map(|r| r.games).unwrap_or_default())).await?
+}
+
+/// `None` si aun no hay dos busquedas que comparar.
+#[tauri::command]
+async fn find_changes() -> Result<Option<Changes>, String> {
+    blocking(|| Store::new().last_two().map(|(before, now)| changes::compare(&before, &now, &changes::created))).await
+}
+
+/// Sin permiso en Ajustes no consulta nada ni sugiere nada.
+#[tauri::command]
+async fn find_moves() -> Result<MoveReport, String> {
+    blocking(|| {
+        let store = Store::new();
+        if !store.settings().check_requirements {
+            return MoveReport::default();
+        }
+        let games = store.results().map(|r| r.games).unwrap_or_default();
+        let disks = disks::list();
+        let on_fixed = |g: &DetectedGame| disks.iter().any(|d| d.drive == g.drive && d.media.is_some());
+        let movable: Vec<_> = games.iter().filter(|g| moves::is_movable(g) && on_fixed(g)).collect();
+        let now = scan::now_ms();
+        let (needs, error) = requirements::resolve(&store.requirements(), &movable, now, &requirements::fetch);
+        MoveReport {
+            moves: moves::suggest(&movable, &disks, &needs, now),
+            unknown: movable
+                .iter()
+                .filter(|g| needs.get(&paths::key(&g.path)) == Some(&Need::Unknown))
+                .map(|g| g.name.clone())
+                .collect(),
+            error,
+        }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -206,6 +250,9 @@ pub fn run() {
             get_disks,
             load_results,
             find_cleanup,
+            other_files,
+            find_changes,
+            find_moves,
             clear_results,
             load_settings,
             save_settings,

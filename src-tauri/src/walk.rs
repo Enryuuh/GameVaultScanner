@@ -47,13 +47,13 @@ const SKIPPED_AT_ROOT: &[&str] = &[
     "hiberfil.sys",
 ];
 
-struct Listing {
-    dirs: Vec<(String, PathBuf)>,
+pub struct Listing {
+    pub dirs: Vec<(String, PathBuf)>,
     /// Archivos con su tamano en disco local.
-    files: Vec<(String, u64)>,
+    pub files: Vec<(String, u64)>,
 }
 
-fn list(path: &Path) -> Listing {
+pub fn list(path: &Path) -> Listing {
     let mut out = Listing { dirs: Vec::new(), files: Vec::new() };
     let Ok(entries) = fs::read_dir(path) else { return out };
 
@@ -83,6 +83,21 @@ pub fn folder_size(path: &Path, ctl: &ScanControl) -> u64 {
     let listing = list(path);
     let own: u64 = listing.files.iter().map(|(_, size)| size).sum();
     own + listing.dirs.par_iter().map(|(_, dir)| folder_size(dir, ctl)).sum::<u64>()
+}
+
+/// Como [`folder_size`], sin las carpetas de `skipped`, que son claves de [`paths::key`].
+pub fn folder_size_except(path: &Path, skipped: &HashSet<String>, ctl: &ScanControl) -> u64 {
+    let key = paths::key(&path.to_string_lossy());
+    if skipped.contains(&key) || !ctl.proceed() {
+        return 0;
+    }
+    // Comparar rutas cuesta mas que medir: solo se hace donde hay algo que omitir.
+    if !skipped.iter().any(|s| paths::is_inside(s, &key)) {
+        return folder_size(path, ctl);
+    }
+    let listing = list(path);
+    let own: u64 = listing.files.iter().map(|(_, size)| size).sum();
+    own + listing.dirs.par_iter().map(|(_, dir)| folder_size_except(dir, skipped, ctl)).sum::<u64>()
 }
 
 pub struct HeavyRoot {
@@ -253,6 +268,21 @@ mod tests {
             .into_iter()
             .map(|i| (i.path[base.len() + 1..].to_string(), i.kind, i.size_bytes))
             .collect()
+    }
+
+    #[test]
+    fn mide_una_carpeta_sin_los_juegos_que_contiene() {
+        let dir = tempfile::tempdir().unwrap();
+        file(dir.path(), r"Programas\Editor\a.exe", 10);
+        file(dir.path(), r"Programas\Juegos\Doom\d.exe", 500);
+        file(dir.path(), r"Programas\Juegos\nota.txt", 3);
+        let size = |games: &[&str]| {
+            let games = games.iter().map(|g| paths::key(&dir.path().join(g).to_string_lossy())).collect();
+            folder_size_except(&dir.path().join("Programas"), &games, &ScanControl::default())
+        };
+        assert_eq!(size(&[]), 513);
+        assert_eq!(size(&[r"Programas\Juegos\Doom", r"Otra\Doom"]), 13);
+        assert_eq!(size(&["Programas"]), 0);
     }
 
     #[test]

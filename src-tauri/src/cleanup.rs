@@ -1,5 +1,5 @@
-//! Lo que ocupa espacio sin ser un juego instalado: restos en las bibliotecas de Steam,
-//! caches que se rehacen solas y la papelera. Aqui solo se informa: la app nunca borra nada.
+//! Lo que ocupa espacio sin ser un juego instalado: restos de juegos
+//! desinstalados, caches que se rehacen solas y la papelera. Aqui solo se informa: la app nunca borra nada.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -9,9 +9,9 @@ use windows::core::HSTRING;
 use windows::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
 
 use crate::control::ScanControl;
-use crate::{disks, paths};
+use crate::{disks, leftovers, paths};
 use crate::scanners::{env_dir, steam, Ctx};
-use crate::types::{CleanupItem, CleanupKind, DetectedGame, DriveType};
+use crate::types::{CleanupItem, CleanupKind, DetectedGame, DriveType, Platform};
 use crate::uninstall::RECYCLE_BIN;
 
 /// Por debajo no compensa el rato de mirarlo.
@@ -28,27 +28,32 @@ struct Candidate {
     name: String,
     path: String,
     note: &'static str,
+    platform: Option<Platform>,
 }
 
-/// `games` es lo que la biblioteca ya muestra.
-pub fn find(with_steam: bool, games: &[DetectedGame]) -> Result<Vec<CleanupItem>, String> {
+/// `games` es lo que la biblioteca ya muestra, y `enabled`, las tiendas encendidas en Ajustes.
+pub fn find(enabled: &dyn Fn(Platform) -> bool, games: &[DetectedGame]) -> Result<Vec<CleanupItem>, String> {
     let ctl = ScanControl::default();
     let ctx = Ctx::new(&ctl, &[]);
     let mut candidates = caches();
-    if with_steam {
-        candidates.extend(steam::leftovers(&ctx).into_iter().map(|(name, path)| Candidate {
-            kind: CleanupKind::Leftover,
-            name,
-            path,
-            note: "",
-        }));
+    let mut leftovers = leftovers::find(&disks::list(), enabled);
+    if enabled(Platform::Steam) {
+        leftovers.extend(steam::leftovers(&ctx).into_iter().map(|(name, path)| (Platform::Steam, name, path)));
         candidates.extend(steam::shader_caches(&ctx).into_iter().map(|path| Candidate {
             kind: CleanupKind::Cache,
             name: format!("Sombreadores de Steam en {}", paths::drive_of(&path)),
             path,
             note: "Steam los vuelve a descargar cuando hacen falta.",
+            platform: None,
         }));
     }
+    candidates.extend(leftovers.into_iter().map(|(platform, name, path)| Candidate {
+        kind: CleanupKind::Leftover,
+        name,
+        path,
+        note: "",
+        platform: Some(platform),
+    }));
     let candidates = without_games(candidates, games);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(THREADS).build().map_err(|e| e.to_string())?;
     let mut items = pool.install(|| measure(&ctx, candidates, MIN_BYTES));
@@ -71,6 +76,7 @@ fn recycle_bin(min_bytes: u64) -> Option<CleanupItem> {
         drive: String::new(),
         size_bytes,
         note: "Lo que has borrado. Mírala antes: al vaciarla ya no se puede recuperar.",
+        platform: None,
     })
 }
 
@@ -94,6 +100,7 @@ fn measure(ctx: &Ctx, candidates: Vec<Candidate>, min_bytes: u64) -> Vec<Cleanup
             name: c.name,
             path: c.path,
             note: c.note,
+            platform: c.platform,
         })
         .filter(|item| item.size_bytes >= min_bytes)
         .collect();
@@ -168,6 +175,7 @@ fn caches() -> Vec<Candidate> {
             name: name.into(),
             path: paths::clean(&path.to_string_lossy()),
             note,
+            platform: None,
         })
         .collect()
 }
@@ -175,10 +183,9 @@ fn caches() -> Vec<Candidate> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::Platform;
 
     fn candidate(kind: CleanupKind, path: &str) -> Candidate {
-        Candidate { kind, name: path.rsplit('\\').next().unwrap().into(), path: path.into(), note: "" }
+        Candidate { kind, name: path.rsplit('\\').next().unwrap().into(), path: path.into(), note: "", platform: None }
     }
 
     #[test]

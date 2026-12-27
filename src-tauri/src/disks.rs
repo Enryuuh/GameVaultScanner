@@ -9,10 +9,13 @@ use windows::Win32::Storage::FileSystem::{
     CreateFileW, GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
     QueryDosDeviceW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
-use windows::Win32::System::Ioctl::VOLUME_DISK_EXTENTS;
+use windows::Win32::System::Ioctl::{
+    PropertyStandardQuery, StorageDeviceSeekPenaltyProperty, DEVICE_SEEK_PENALTY_DESCRIPTOR,
+    IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_PROPERTY_QUERY, VOLUME_DISK_EXTENTS,
+};
 use windows::Win32::System::IO::DeviceIoControl;
 
-use crate::types::{DiskInfo, DriveType};
+use crate::types::{DiskInfo, DriveType, Media};
 
 /// `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`: los metadatos de `windows` no la incluyen.
 const GET_VOLUME_DISK_EXTENTS: u32 = 0x0056_0000;
@@ -62,8 +65,10 @@ fn read(letter: char) -> Option<DiskInfo> {
         DriveType::Fixed if !is_real_volume(&device_of(&drive)) => DriveType::Virtual,
         other => other,
     };
+    let fixed = drive_type == DriveType::Fixed;
     Some(DiskInfo {
-        physical_disk: if drive_type == DriveType::Fixed { physical_disk(&drive) } else { None },
+        physical_disk: if fixed { physical_disk(&drive) } else { None },
+        media: if fixed { media(&drive) } else { None },
         drive,
         label,
         total_bytes: total,
@@ -89,6 +94,25 @@ fn is_real_volume(device: &str) -> bool {
 
 /// Numero de disco fisico, o `None` si el volumen abarca varios o no se puede saber.
 fn physical_disk(drive: &str) -> Option<u32> {
+    // Con varios discos la llamada falla por falta de espacio en la respuesta.
+    let extents: VOLUME_DISK_EXTENTS = ask(drive, GET_VOLUME_DISK_EXTENTS, None::<&()>)?;
+    (extents.NumberOfDiskExtents == 1).then(|| extents.Extents[0].DiskNumber)
+}
+
+/// Un disco duro tarda en mover el cabezal; un SSD no tiene. Es lo que mira Windows para
+/// decidir si desfragmenta.
+fn media(drive: &str) -> Option<Media> {
+    let query = STORAGE_PROPERTY_QUERY {
+        PropertyId: StorageDeviceSeekPenaltyProperty,
+        QueryType: PropertyStandardQuery,
+        ..Default::default()
+    };
+    let answer: DEVICE_SEEK_PENALTY_DESCRIPTOR = ask(drive, IOCTL_STORAGE_QUERY_PROPERTY, Some(&query))?;
+    Some(if answer.IncursSeekPenalty != 0 { Media::Hdd } else { Media::Ssd })
+}
+
+/// Consulta a la unidad. `None` si no la admite, como hacen muchas cajas USB.
+fn ask<Q, A: Default>(drive: &str, code: u32, query: Option<&Q>) -> Option<A> {
     let device = HSTRING::from(format!(r"\\.\{drive}"));
     // Acceso 0: basta para consultar y no requiere administrador.
     let handle = unsafe {
@@ -104,25 +128,24 @@ fn physical_disk(drive: &str) -> Option<u32> {
     }
     .ok()?;
 
-    let mut extents = VOLUME_DISK_EXTENTS::default();
+    let mut answer = A::default();
     let mut returned = 0u32;
     let result = unsafe {
         DeviceIoControl(
             handle,
-            GET_VOLUME_DISK_EXTENTS,
-            None,
-            0,
-            Some(&mut extents as *mut _ as *mut _),
-            size_of::<VOLUME_DISK_EXTENTS>() as u32,
+            code,
+            query.map(|q| q as *const Q as *const _),
+            query.map_or(0, |_| size_of::<Q>() as u32),
+            Some(&mut answer as *mut A as *mut _),
+            size_of::<A>() as u32,
             Some(&mut returned),
             None,
         )
     };
     let _ = unsafe { CloseHandle(handle) };
 
-    // Con varios discos la llamada falla por falta de espacio en `extents`.
     result.ok()?;
-    (extents.NumberOfDiskExtents == 1).then(|| extents.Extents[0].DiskNumber)
+    Some(answer)
 }
 
 #[cfg(test)]

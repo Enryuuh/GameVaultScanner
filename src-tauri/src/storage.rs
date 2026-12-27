@@ -12,6 +12,11 @@ use crate::types::{AppSettings, LoadedSettings, Recovered, ScanResults, SCAN_RES
 const BACKUP: &str = "settings.copia.json";
 const DAMAGED: &str = "settings.dañado.json";
 
+const CURRENT: &str = "cache.json";
+/// Busqueda anterior, para contar que ha cambiado.
+const BASELINE: &str = "anterior.json";
+const BASELINE_AGE: u64 = 12 * 60 * 60 * 1000;
+
 pub struct Store {
     dir: PathBuf,
 }
@@ -28,6 +33,11 @@ impl Store {
     /// Iconos sacados de los ejecutables.
     pub fn icons(&self) -> PathBuf {
         self.dir.join("iconos")
+    }
+
+    /// Lo ya consultado sobre que juegos piden SSD.
+    pub fn requirements(&self) -> PathBuf {
+        self.dir.join("requisitos.json")
     }
 
     pub fn settings(&self) -> AppSettings {
@@ -66,33 +76,51 @@ impl Store {
 
     /// Ultimo escaneo, sin lo que se haya desinstalado o borrado desde entonces.
     pub fn results(&self) -> Option<ScanResults> {
-        let mut r: ScanResults = read(&self.dir.join("cache.json"))?;
-        if r.version != SCAN_RESULTS_VERSION {
-            return None;
-        }
+        let mut r = self.raw(CURRENT)?;
         r.games.retain(|g| Path::new(&g.path).exists());
         r.heavy_items.retain(|g| Path::new(&g.path).exists());
         Some(r)
     }
 
+    /// El resultado anterior se conserva para comparar, salvo que sea de hace un rato: buscar
+    /// dos veces seguidas no debe borrar lo que ha cambiado desde ayer.
     pub fn save_results(&self, results: &ScanResults) -> io::Result<()> {
-        write(&self.dir.join("cache.json"), results)
+        if let Some(mut last) = self.raw(CURRENT) {
+            let is_old = results.scanned_at.saturating_sub(last.scanned_at) >= BASELINE_AGE;
+            if is_old || self.raw(BASELINE).is_none() {
+                last.heavy_items.clear();
+                write(&self.dir.join(BASELINE), &last)?;
+            }
+        }
+        write(&self.dir.join(CURRENT), results)
+    }
+
+    /// La busqueda con la que comparar y la ultima, tal como se guardaron.
+    pub fn last_two(&self) -> Option<(ScanResults, ScanResults)> {
+        Some((self.raw(BASELINE)?, self.raw(CURRENT)?))
+    }
+
+    fn raw(&self, name: &str) -> Option<ScanResults> {
+        read(&self.dir.join(name)).filter(|r: &ScanResults| r.version == SCAN_RESULTS_VERSION)
     }
 
     pub fn clear_results(&self) -> io::Result<()> {
-        match fs::remove_file(self.dir.join("cache.json")) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
+        for name in [CURRENT, BASELINE] {
+            match fs::remove_file(self.dir.join(name)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
+        Ok(())
     }
 }
 
-fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
+pub fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
 /// Escribe aparte y renombra: un corte a mitad no deja el archivo roto.
-fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+pub fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
@@ -169,6 +197,36 @@ mod tests {
         assert_eq!(store.results().unwrap().games.len(), 1);
         store.clear_results().unwrap();
         assert!(store.results().is_none());
+    }
+
+    #[test]
+    fn conserva_la_busqueda_anterior_para_comparar() {
+        const HOUR: u64 = 60 * 60 * 1000;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().into());
+        let save = |hours: u64| {
+            store
+                .save_results(&ScanResults {
+                    version: SCAN_RESULTS_VERSION,
+                    games: vec![],
+                    heavy_items: vec![DetectedGame::new("X", r"C:\X", 1, Platform::Other)],
+                    heavy_scanned_at: None,
+                    disks: vec![],
+                    scanned_at: hours * HOUR,
+                    duration_ms: 1,
+                    errors: vec![],
+                })
+                .unwrap();
+            store.last_two().map(|(a, b)| (a.scanned_at / HOUR, b.scanned_at / HOUR, a.heavy_items.len()))
+        };
+        assert_eq!(save(100), None);
+        assert_eq!(save(101), Some((100, 101, 0)));
+        // Repetir la busqueda no pierde con que comparar.
+        assert_eq!(save(102), Some((100, 102, 0)));
+        assert_eq!(save(120), Some((102, 120, 0)));
+        assert_eq!(save(121), Some((102, 121, 0)));
+        store.clear_results().unwrap();
+        assert!(store.last_two().is_none() && !dir.path().join(BASELINE).exists());
     }
 
     #[test]

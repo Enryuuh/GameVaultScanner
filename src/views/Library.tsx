@@ -1,7 +1,7 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { ChevronDown, ChevronRight, ChevronUp, FolderOpen, Search, Trash2 } from 'lucide-react'
 import { api } from '../lib/api'
-import { ago, bytes, date, plural, toCSV, toJSON } from '../lib/format'
+import { ago, bytes, date, list, plural, toCSV, toJSON } from '../lib/format'
 import { platformName, PLATFORMS } from '../lib/platforms'
 import { copies, SIZES, totalBytes, treeRows, useStore, visibleItems, type LibraryTab, type SortField, type TreeRow } from '../lib/store'
 import type { DetectedGame } from '../lib/types'
@@ -132,9 +132,62 @@ export default function Library() {
           ) : (
             <Table rows={rows} tree={asTree} twins={twins} showPlatform={tab === 'games'} />
           )}
+          {tab === 'games' && <Selection visible={items} />}
         </>
       )}
     </div>
+  )
+}
+
+/** Cuanto suman los juegos elegidos y como quedarian los discos sin ellos. */
+function Selection({ visible }: { visible: DetectedGame[] }) {
+  const { games, disks, selected, select } = useStore()
+  const chosen = games.filter((g) => selected.has(g.path))
+  if (chosen.length === 0) return null
+  const hidden = chosen.filter((g) => !visible.includes(g)).length
+  const after = disks.flatMap((disk) => {
+    const freed = totalBytes(chosen.filter((g) => g.drive === disk.drive))
+    return freed > 0 ? [`${bytes(disk.freeBytes + freed)} en ${disk.drive.charAt(0)}`] : []
+  })
+  return (
+    <div className="floating sticky bottom-5 z-20 mt-5 flex w-fit max-w-full items-center gap-6 rounded-xl py-3 pr-3 pl-5" role="status">
+      <div className="num min-w-0 flex-1">
+        <p className="font-semibold">
+          {plural(chosen.length, 'juego elegido', 'juegos elegidos')}, {bytes(totalBytes(chosen))}
+          {hidden > 0 && <span className="font-normal text-soft"> ({plural(hidden, 'oculto', 'ocultos')} por los filtros)</span>}
+        </p>
+        {after.length > 0 && <p className="text-sm text-soft">Sin ellos te quedarían libres {list(after)}.</p>}
+      </div>
+      <button className="btn btn-plain" onClick={() => select([...selected], false)}>
+        Quitar selección
+      </button>
+    </div>
+  )
+}
+
+function Check({ label, checked, mixed = false, onChange }: {
+  label: string
+  checked: boolean
+  mixed?: boolean
+  onChange: (on: boolean) => void
+}) {
+  const box = useRef<HTMLInputElement>(null)
+  // `indeterminate` no existe como atributo: solo se puede poner desde codigo.
+  useEffect(() => {
+    box.current!.indeterminate = mixed
+  }, [mixed])
+  return (
+    // La etiqueta agranda la zona de clic a toda la celda.
+    <label className="grid size-9 place-items-center">
+      <input
+        ref={box}
+        type="checkbox"
+        className="size-4 accent-accent"
+        aria-label={label}
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+    </label>
   )
 }
 
@@ -186,7 +239,8 @@ const COLUMNS: { field: SortField; label: string; className?: string }[] = [
   { field: 'platform', label: 'Tienda', className: 'w-28 max-[48rem]:hidden' },
   { field: 'path', label: 'Ubicación', className: 'w-[30%] max-lg:hidden' },
   { field: 'lastPlayed', label: 'Última vez', className: 'w-32 max-[48rem]:hidden' },
-  { field: 'size', label: 'Tamaño', className: 'w-36' }
+  // Por debajo de 32rem (texto al 200 %) se estrechan las demas para que se lea el nombre.
+  { field: 'size', label: 'Tamaño', className: 'w-36 max-[32rem]:w-26' }
 ]
 
 function Table({ rows, tree, twins, showPlatform }: {
@@ -195,13 +249,25 @@ function Table({ rows, tree, twins, showPlatform }: {
   twins: Map<string, DetectedGame[]>
   showPlatform: boolean
 }) {
-  const { sort, sortBy } = useStore()
+  const { sort, sortBy, selected, select } = useStore()
+  const paths = rows.map((r) => r.item.path)
+  const chosen = paths.filter((p) => selected.has(p)).length
   const columns = COLUMNS.filter((c) => showPlatform || (c.field !== 'platform' && c.field !== 'lastPlayed'))
 
   return (
     <table className="w-full table-fixed border-separate border-spacing-0">
       <thead>
         <tr>
+          {showPlatform && (
+            <th className="sticky top-0 z-10 w-11 border-b border-line bg-bg max-[32rem]:w-8">
+              <Check
+                label="Elegir todos los juegos de la lista"
+                checked={chosen === paths.length}
+                mixed={chosen > 0 && chosen < paths.length}
+                onChange={(on) => select(paths, on)}
+              />
+            </th>
+          )}
           {columns.map(({ field, label, className = '' }) => {
             const active = sort.field === field
             const Arrow = sort.asc ? ChevronUp : ChevronDown
@@ -249,6 +315,8 @@ function Row({ item, depth, hasChildren, tree, twins, showPlatform }: TreeRow & 
   const notify = useStore((s) => s.notify)
   const toggleFolder = useStore((s) => s.toggleFolder)
   const isOpen = useStore((s) => s.expanded.has(item.path))
+  const isChosen = useStore((s) => s.selected.has(item.path))
+  const select = useStore((s) => s.select)
   const cell = 'border-b border-line/70 px-2 py-2 group-hover:bg-fill/50 transition-colors'
   const open = (path: string): void => void api.openPath(path).catch((e) => notify(String(e), 'error'))
 
@@ -267,6 +335,13 @@ function Row({ item, depth, hasChildren, tree, twins, showPlatform }: TreeRow & 
   )
   return (
     <tr className="group">
+      {showPlatform && (
+        <td className={cell}>
+          <span className="-ml-2 block">
+            <Check label={`Elegir ${item.name}`} checked={isChosen} onChange={(on) => select([item.path], on)} />
+          </span>
+        </td>
+      )}
       <td className={cell}>
         {hasChildren ? (
           <button

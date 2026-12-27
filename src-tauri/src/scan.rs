@@ -102,7 +102,7 @@ pub fn run(
         }
     }
 
-    let scanned_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let scanned_at = now_ms();
     ScanResults {
         version: SCAN_RESULTS_VERSION,
         games,
@@ -113,6 +113,10 @@ pub fn run(
         duration_ms: started.elapsed().as_millis() as u64,
         errors,
     }
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// Una busqueda sin analisis completo conserva el ultimo que hubo, salvo lo que ahora ya
@@ -131,7 +135,7 @@ pub fn keep_heavy(results: &mut ScanResults, last: ScanResults) {
 }
 
 /// Claves de todas las carpetas que pertenecen a algun juego.
-fn folders(games: &[DetectedGame]) -> HashSet<String> {
+pub fn folders(games: &[DetectedGame]) -> HashSet<String> {
     games
         .iter()
         .flat_map(|g| [Some(&g.path), g.workshop.as_ref().map(|w| &w.path)])

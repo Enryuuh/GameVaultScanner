@@ -14,13 +14,53 @@ struct Package {
     id_name: String,
     full_name: String,
     display_name: String,
+    /// Vacia si Windows no sabe decirla: le pasa a instalaciones rotas.
     path: String,
+}
+
+/// Lo que Windows tiene instalado de la Store, sea o no un juego.
+pub struct Known {
+    folders: Vec<String>,
+    ids: Vec<String>,
+    /// Nombres de los paquetes sin ruta: solo se les reconoce por ahi.
+    lost: Vec<String>,
+}
+
+pub fn known() -> Option<Known> {
+    Some(Known::new(&packages().ok()?))
+}
+
+impl Known {
+    fn new(packages: &[Package]) -> Self {
+        let (placed, lost): (Vec<_>, Vec<_>) = packages.iter().partition(|p| !p.path.is_empty());
+        Self {
+            folders: placed.iter().map(|p| paths::key(&paths::real(Path::new(&p.path)))).collect(),
+            ids: packages.iter().map(|p| p.id_name.to_lowercase()).collect(),
+            lost: lost.iter().map(|p| p.display_name.to_lowercase()).collect(),
+        }
+    }
+
+    pub fn folders(&self) -> &[String] {
+        &self.folders
+    }
+
+    /// `dir` es una carpeta de `XboxGames`. Ante la duda es de alguien.
+    pub fn owns(&self, dir: &Path) -> bool {
+        static IDENTITY: OnceLock<Regex> = OnceLock::new();
+        let name = dir.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        let config = std::fs::read(dir.join(r"Content\MicrosoftGame.config")).unwrap_or_default();
+        let config = String::from_utf8_lossy(&config);
+        let identity = IDENTITY.get_or_init(|| Regex::new(r#"<Identity\s[^>]*?Name\s*=\s*"([^"]+)""#).unwrap());
+        self.lost.iter().any(|lost| lost.is_empty() || *lost == name)
+            || identity.captures(&config).is_some_and(|c| self.ids.contains(&c[1].to_lowercase()))
+    }
 }
 
 pub fn scan(ctx: &Ctx) -> Result<Vec<DetectedGame>, String> {
     let candidates: Vec<(Package, GameConfig)> = packages()
         .map_err(|e| format!("Windows no devolvió los paquetes instalados: {}", e.message()))?
         .into_iter()
+        .filter(|p| !p.path.is_empty())
         .filter_map(|p| GameConfig::read(Path::new(&p.path)).map(|c| (p, c)))
         .filter(|(p, _)| !p.display_name.ends_with("Launcher"))
         .collect();
@@ -67,7 +107,7 @@ fn packages() -> windows::core::Result<Vec<Package>> {
                 id_name: id.Name().ok()?.to_string_lossy(),
                 full_name: id.FullName().ok()?.to_string_lossy(),
                 display_name: p.DisplayName().map(|s| s.to_string_lossy()).unwrap_or_default(),
-                path: p.InstalledPath().ok()?.to_string_lossy(),
+                path: p.InstalledPath().map(|s| s.to_string_lossy()).unwrap_or_default(),
             })
         })
         .collect())
@@ -158,6 +198,37 @@ fn unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconoce_lo_instalado_aunque_windows_no_diga_donde() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = |name: &str, id: &str| {
+            let dir = tmp.path().join(name);
+            std::fs::create_dir_all(dir.join("Content")).unwrap();
+            if !id.is_empty() {
+                let xml = format!("<Game configVersion=\"1\">\n  <Identity\n Publisher=\"CN=1\" Name=\"{id}\" /></Game>");
+                std::fs::write(dir.join(r"Content\MicrosoftGame.config"), xml).unwrap();
+            }
+            dir
+        };
+        let package = |id: &str, name: &str, path: &str| Package {
+            id_name: id.into(),
+            full_name: String::new(),
+            display_name: name.into(),
+            path: path.into(),
+        };
+        let known = Known::new(&[
+            package("poncle.Foscari", "Tides of the Foscari", r"C:\no-existe\Foscari"),
+            package("Rockstar.GTAV", "Grand Theft Auto V", ""),
+        ]);
+        assert_eq!(known.folders(), [r"c:\no-existe\foscari"]);
+        assert!(known.owns(&folder("Tides of the Foscari", "Poncle.foscari")));
+        assert!(known.owns(&folder("Grand Theft Auto V", "")));
+        assert!(!known.owns(&folder("Quitado", "")));
+        assert!(!known.owns(&folder("Otro", "Estudio.Otro")));
+        // Un paquete sin ruta ni nombre podria ser cualquiera.
+        assert!(Known::new(&[package("x", "", "")]).owns(&folder("Quitado", "")));
+    }
 
     #[test]
     fn juego_con_atributos_en_varias_lineas() {

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { AlertTriangle, ChevronDown } from 'lucide-react'
 import { bytes, plural } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { DetectedGame, DiskInfo } from '../lib/types'
 import { api } from '../lib/api'
+import OtherFiles from './OtherFiles'
 
 /** Por debajo de esta parte del estante una portada seria una raya: se agrupan. */
 const MIN_SHARE = 0.014
@@ -16,17 +17,27 @@ const FALLBACK_LABEL: Record<DiskInfo['driveType'], string> = {
   other: 'Unidad'
 }
 
+/** «Juegos, SSD». Sin nombre propio basta con el tipo. */
+function describe({ label, media, driveType }: DiskInfo): string {
+  if (!media) return label || FALLBACK_LABEL[driveType]
+  if (label) return `${label}, ${media === 'ssd' ? 'SSD' : 'disco duro'}`
+  return media === 'ssd' ? 'SSD' : 'Disco duro'
+}
+
 export default function Disk({ disk, games }: { disk: DiskInfo; games: DetectedGame[] }) {
   const gamesBytes = Math.min(games.reduce((sum, g) => sum + g.sizeBytes, 0), disk.usedBytes)
   const otherBytes = disk.usedBytes - gamesBytes
   const share = (n: number): number => (n / disk.totalBytes) * 100
+  const [open, setOpen] = useState(false)
+  const busy = useStore((s) => s.scan !== 'idle')
+  const panel = `otros-${disk.drive.charAt(0)}`
   const nearlyFull = disk.driveType === 'fixed' && disk.freeBytes < disk.totalBytes * 0.1
 
   return (
     <section aria-label={`Disco ${disk.drive}`}>
       <div className="mb-2.5 flex items-baseline gap-2.5">
         <h2 className="text-xl font-semibold">{disk.drive}</h2>
-        <span className="text-soft">{disk.label || FALLBACK_LABEL[disk.driveType]}</span>
+        <span className="text-soft">{describe(disk)}</span>
         <span className={`num ml-auto flex items-center gap-1.5 ${nearlyFull ? 'font-semibold text-warn' : ''}`}>
           {nearlyFull && <AlertTriangle size={15} aria-hidden="true" />}
           {nearlyFull ? 'Casi lleno, quedan ' : 'Quedan '}
@@ -55,19 +66,38 @@ export default function Disk({ disk, games }: { disk: DiskInfo; games: DetectedG
         {games.length > 0 && (
           <Key color="bg-accent" label={plural(games.length, 'juego', 'juegos')} value={bytes(gamesBytes)} />
         )}
-        <Key color="bg-other" label={games.length > 0 ? 'Otros archivos' : 'Ocupado'} value={bytes(otherBytes)} />
+        <Key color="bg-other" label={games.length > 0 ? 'Otros archivos' : 'Ocupado'} value={bytes(otherBytes)}>
+          {/* Recorrer la red o la nube tardaria horas. */}
+          {disk.driveType === 'fixed' && (
+            <button
+              className="flex items-center gap-0.5 font-medium text-accent hover:underline disabled:text-soft disabled:no-underline"
+              aria-expanded={open}
+              aria-controls={panel}
+              aria-label={`${open ? 'Ocultar' : 'Ver'} qué ocupa el disco ${disk.drive.charAt(0)} además de los juegos`}
+              disabled={busy && !open}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? 'Ocultar' : 'Ver qué son'}
+              <ChevronDown size={15} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+          )}
+        </Key>
         <Key color="bg-free" label="Libre" value={bytes(disk.freeBytes)} />
       </dl>
+      {open && <OtherFiles drive={disk.drive} id={panel} />}
     </section>
   )
 }
 
-function Key({ color, label, value }: { color: string; label: string; value: string }) {
+function Key({ color, label, value, children }: { color: string; label: string; value: string; children?: ReactNode }) {
   return (
     <div className="flex items-center gap-2">
       <span className={`size-2.5 rounded-[3px] forced-color-adjust-none ${color}`} aria-hidden="true" />
       <dt>{label}</dt>
-      <dd className="font-medium text-ink">{value}</dd>
+      <dd className="flex items-center gap-2 font-medium text-ink">
+        {value}
+        {children}
+      </dd>
     </div>
   )
 }

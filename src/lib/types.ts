@@ -36,6 +36,50 @@ export interface CleanupItem {
   sizeBytes: number
   /** Que es y que pasa si se borra. Vacio en los restos. */
   note: string
+  /** La tienda que lo dejo. Solo en los restos. */
+  platform?: Platform
+}
+
+/** Una parte de lo que ocupa un disco sin ser un juego. */
+export interface OtherItem {
+  name: string
+  /** Vacia si no hay una sola carpeta que abrir. */
+  path: string
+  sizeBytes: number
+  note: string
+}
+
+export interface Change {
+  /** `other` es lo que no son juegos, por disco. */
+  kind: 'new' | 'removed' | 'grown' | 'shrunk' | 'other'
+  name: string
+  path: string
+  drive: string
+  platform?: Platform
+  /** Negativo si ahora ocupa menos. */
+  bytes: number
+}
+
+export interface Changes {
+  /** Fecha de la busqueda con la que se compara. */
+  since: number
+  until: number
+  items: Change[]
+}
+
+export interface Move {
+  path: string
+  /** `null` si estaria mejor en un SSD pero no cabe en ninguno. */
+  to: string | null
+  /** `any`: sus requisitos no piden SSD. */
+  need: 'ssd' | 'recommended' | 'any' | 'unknown'
+}
+
+export interface MoveReport {
+  moves: Move[]
+  /** Juegos de los que no se sabe si necesitan SSD. */
+  unknown: string[]
+  error?: string
 }
 
 export interface DiskInfo {
@@ -45,6 +89,8 @@ export interface DiskInfo {
   usedBytes: number
   freeBytes: number
   driveType: 'fixed' | 'removable' | 'network' | 'virtual' | 'other'
+  /** Falta si no se puede saber. */
+  media?: 'ssd' | 'hdd'
 }
 
 export interface ScanProgress {
@@ -66,6 +112,8 @@ export type Theme = 'system' | 'light' | 'dark'
 
 export interface AppSettings extends ScanOptions {
   theme: Theme
+  /** Permiso para consultar en la tienda de Steam que juegos piden SSD. */
+  checkRequirements: boolean
 }
 
 export interface LoadedSettings {

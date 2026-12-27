@@ -47,7 +47,7 @@ pub struct DetectedGame {
     pub kind: ItemKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_id: Option<String>,
-    /// Milisegundos desde epoch. Solo lo informan Steam y Battle.net.
+    /// Milisegundos desde epoch. Solo lo informan Steam y el Epic nuevo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_played: Option<u64>,
     /// Imagen local del juego (cache de Steam o logo del paquete de Xbox).
@@ -90,6 +90,13 @@ pub enum DriveType {
     Other,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Media {
+    Ssd,
+    Hdd,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiskInfo {
@@ -99,6 +106,9 @@ pub struct DiskInfo {
     pub used_bytes: u64,
     pub free_bytes: u64,
     pub drive_type: DriveType,
+    /// `None` si no se puede saber, o en un resultado guardado por una version anterior.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<Media>,
     /// Disco fisico al que pertenece: dos letras del mismo disco no se recorren a la vez.
     #[serde(skip)]
     pub physical_disk: Option<u32>,
@@ -167,6 +177,76 @@ pub enum CleanupKind {
     Trash,
 }
 
+/// Una parte de lo que ocupa un disco sin ser un juego.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherItem {
+    pub name: String,
+    /// Vacia si no hay una sola carpeta que abrir.
+    pub path: String,
+    pub size_bytes: u64,
+    pub note: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeKind {
+    New,
+    Removed,
+    Grown,
+    Shrunk,
+    /// Lo que no son juegos, por disco.
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Change {
+    pub kind: ChangeKind,
+    pub name: String,
+    pub path: String,
+    pub drive: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Platform>,
+    /// Negativo si ahora ocupa menos.
+    pub bytes: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Changes {
+    /// Fecha de la busqueda con la que se compara.
+    pub since: u64,
+    pub until: u64,
+    pub items: Vec<Change>,
+}
+
+/// Si un juego necesita SSD, segun sus requisitos publicados.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Need {
+    Ssd,
+    Recommended,
+    /// Los requisitos hablan del disco y no piden SSD.
+    Any,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Move {
+    pub path: String,
+    /// `None` si estaria mejor en un SSD pero no cabe en ninguno.
+    pub to: Option<String>,
+    pub need: Need,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct MoveReport {
+    pub moves: Vec<Move>,
+    /// Juegos de los que no se sabe si necesitan SSD.
+    pub unknown: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 /// Algo que ocupa espacio y quiza sobre. Lo decide el usuario: la app solo abre la carpeta.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -178,6 +258,9 @@ pub struct CleanupItem {
     pub size_bytes: u64,
     /// Que es y que pasa si se borra. Vacio en los restos.
     pub note: &'static str,
+    /// La tienda que lo dejo. Solo en los restos.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Platform>,
 }
 
 /// De donde salieron los ajustes cuando el archivo estaba danado.
@@ -244,6 +327,9 @@ pub struct AppSettings {
     pub include_heavy_folders: bool,
     pub heavy_min_bytes: u64,
     pub theme: Theme,
+    /// Permiso para consultar en la tienda de Steam que juegos piden SSD. Es lo unico que la
+    /// app pide por Internet.
+    pub check_requirements: bool,
 }
 
 impl Default for AppSettings {
@@ -254,6 +340,7 @@ impl Default for AppSettings {
             include_heavy_folders: false,
             heavy_min_bytes: 1 << 30,
             theme: Theme::System,
+            check_requirements: false,
         }
     }
 }

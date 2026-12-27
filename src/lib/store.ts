@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import { api } from './api'
 import { duration, plural } from './format'
 import type {
-  AppSettings, CleanupItem, DetectedGame, DiskInfo, Platform, ScanError, ScanProgress, ScanResults
+  AppSettings, Changes, CleanupItem, DetectedGame, DiskInfo, MoveReport, OtherItem, Platform, ScanError, ScanProgress,
+  ScanResults
 } from './types'
 
 export type View = 'home' | 'library' | 'space' | 'settings'
@@ -41,6 +42,10 @@ interface State {
   heavyItems: DetectedGame[]
   /** `null` hasta que se mide: va aparte de la busqueda. */
   cleanup: CleanupItem[] | null
+  /** Lo que no son juegos, por disco. Vale hasta la siguiente busqueda. */
+  others: Partial<Record<string, OtherItem[] | 'measuring' | 'failed'>>
+  changes: Changes | null
+  moves: MoveReport | null
   errors: ScanError[]
   scannedAt: number | null
   heavyScannedAt: number | null
@@ -52,6 +57,8 @@ interface State {
   sort: Sort
   /** Carpetas abiertas en el arbol, por ruta. */
   expanded: ReadonlySet<string>
+  /** Juegos elegidos para sumar lo que ocupan, por ruta. */
+  selected: ReadonlySet<string>
 
   init: () => Promise<void>
   /** Vuelve a leer lo guardado: el motor omite lo que ya no existe en disco. */
@@ -72,6 +79,9 @@ interface State {
   resetFilters: () => void
   sortBy: (field: SortField) => void
   toggleFolder: (path: string) => void
+  select: (paths: string[], on: boolean) => void
+  measureOthers: (drive: string) => Promise<void>
+  loadMoves: () => Promise<void>
 }
 
 function fromResults(r: ScanResults): Partial<State> {
@@ -101,6 +111,9 @@ export const useStore = create<State>((set, get) => ({
   games: [],
   heavyItems: [],
   cleanup: null,
+  others: {},
+  changes: null,
+  moves: null,
   errors: [],
   scannedAt: null,
   heavyScannedAt: null,
@@ -109,7 +122,8 @@ export const useStore = create<State>((set, get) => ({
     platformToggles: {},
     includeHeavyFolders: false,
     heavyMinBytes: 1024 ** 3,
-    theme: 'system'
+    theme: 'system',
+    checkRequirements: false
   },
   notice: null,
 
@@ -117,6 +131,7 @@ export const useStore = create<State>((set, get) => ({
   filters: NO_FILTERS,
   sort: { field: 'size', asc: false },
   expanded: new Set(),
+  selected: new Set(),
 
   init: async () => {
     try {
@@ -131,6 +146,8 @@ export const useStore = create<State>((set, get) => ({
       const disks = await api.getDisks()
       if (disks.length > 0) set({ disks })
       void measureCleanup()
+      void loadChanges()
+      void get().loadMoves()
     } catch (e) {
       set({ ready: true })
       get().notify(`No se pudieron cargar tus datos: ${message(e)}`, 'error')
@@ -143,7 +160,10 @@ export const useStore = create<State>((set, get) => ({
       const [results, disks] = await Promise.all([api.loadResults(), api.getDisks()])
       if (results && get().scan === 'idle') set({ ...fromResults(results), disks })
       // Quiza vuelve de vaciar una de estas carpetas.
-      if (get().view === 'space') void measureCleanup()
+      if (get().view === 'space') {
+        void measureCleanup()
+        void get().loadMoves()
+      }
     } catch {
       // Es un repaso en segundo plano: lo que hay en pantalla sigue siendo valido.
     }
@@ -159,6 +179,11 @@ export const useStore = create<State>((set, get) => ({
     saving = saving
       .then(() => api.saveSettings(get().settings))
       .catch((e) => get().notify(`No se guardaron los ajustes: ${message(e)}`, 'error'))
+    // El motor lee el permiso del archivo: hay que esperar a que este guardado.
+    if (patch.checkRequirements !== undefined) {
+      set({ moves: null })
+      void saving.then(get().loadMoves)
+    }
   },
 
   startScan: () => run(get().settings.includeHeavyFolders),
@@ -180,7 +205,10 @@ export const useStore = create<State>((set, get) => ({
   clear: async () => {
     try {
       await api.clearResults()
-      set({ games: [], heavyItems: [], cleanup: null, errors: [], scannedAt: null, heavyScannedAt: null })
+      set({
+        games: [], heavyItems: [], cleanup: null, others: {}, changes: null, moves: null, errors: [], scannedAt: null,
+        heavyScannedAt: null, selected: new Set()
+      })
       get().notify('Último resultado borrado.')
     } catch (e) {
       get().notify(`No se pudo borrar: ${message(e)}`, 'error')
@@ -204,8 +232,50 @@ export const useStore = create<State>((set, get) => ({
       const expanded = new Set(s.expanded)
       if (!expanded.delete(path)) expanded.add(path)
       return { expanded }
-    })
+    }),
+  select: (paths, on) =>
+    set((s) => {
+      const selected = new Set(s.selected)
+      for (const path of paths) on ? selected.add(path) : selected.delete(path)
+      return { selected }
+    }),
+
+  measureOthers: async (drive) => {
+    const { others, scannedAt } = get()
+    if (others[drive]) return
+    const put = (items: OtherItem[] | 'measuring' | 'failed'): void => set((s) => ({ others: { ...s.others, [drive]: items } }))
+    put('measuring')
+    try {
+      const items = await api.otherFiles(drive)
+      // Si entre tanto hubo otra busqueda, esto ya no cuadra con sus juegos.
+      if (get().scannedAt === scannedAt) put(items)
+    } catch (e) {
+      put('failed')
+      get().notify(`No se pudo medir el disco ${drive}: ${message(e)}`, 'error')
+    }
+  },
+
+  loadMoves: async () => {
+    const asked = ++moveRequests
+    if (!get().settings.checkRequirements || get().scannedAt === null) return
+    let moves: MoveReport
+    try {
+      moves = await api.findMoves()
+    } catch (e) {
+      moves = { moves: [], unknown: [], error: message(e) }
+    }
+    if (asked === moveRequests) set({ moves })
+  }
 }))
+
+/** Solo vale la respuesta a la ultima peticion. */
+let moveRequests = 0
+
+/** Es un extra: si falla, la portada se queda sin ese apartado. */
+async function loadChanges(): Promise<void> {
+  const changes = await api.findChanges().catch(() => null)
+  if (useStore.getState().scannedAt !== null) useStore.setState({ changes })
+}
 
 let measuring = false
 let measureAgain = false
@@ -239,8 +309,10 @@ async function run(includeHeavyFolders: boolean): Promise<void> {
   try {
     const results = await api.startScan({ ...settings, includeHeavyFolders }, (progress) => useStore.setState({ progress }))
     if (results) {
-      useStore.setState(fromResults(results))
+      useStore.setState({ ...fromResults(results), others: {} })
       void measureCleanup()
+      void loadChanges()
+      void useStore.getState().loadMoves()
       const found = [plural(results.games.length, 'juego', 'juegos')]
       if (includeHeavyFolders) {
         found.push(plural(results.heavyItems.length, 'carpeta o archivo grande', 'carpetas y archivos grandes'))
